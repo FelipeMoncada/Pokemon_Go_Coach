@@ -1,0 +1,187 @@
+"""Modo de comandos sin IA (y formateo legible de resultados de herramientas).
+
+Sintaxis de un Pokémon: ``Nombre`` o ``Nombre:RAPIDO/CARGADO1/CARGADO2`` (ids o nombres en inglés).
+Equipos: Pokémon separados por comas.
+"""
+from __future__ import annotations
+
+import json
+import shlex
+from typing import Any
+
+from .tools import Toolbox
+
+HELP = """Comandos (sin IA):
+  /formatos                               formatos disponibles
+  /estado                                 fecha y origen de los datos
+  /top [formato] [n] [rol]                ranking PvPoke (rol: overall, leads, closers, switches, chargers, attackers, consistency)
+  /info <pokemon> [formato]               ficha del Pokémon
+  /ataque <ataque>                        datos de un ataque
+  /sim <A> vs <B> [formato]               combate 1v1 (0-0, 1-1, 2-2 escudos)
+  /equipo <formato> <A, B, C[, ...]>      análisis de equipo
+  /sugerir <formato> <A, B>               siguiente miembro sugerido
+  /counters <formato> <pokemon>           counters del meta
+  /preview <formato> <mis 6> | <sus 6>    Play! Pokémon: qué 3 llevar
+Pokémon: 'Medicham' o 'Medicham:COUNTER/ICE_PUNCH/PSYCHIC'. Formatos: gbl-great, gbl-ultra, gbl-master, pp-championship, pp-laic2027, copa:pc."""
+
+
+def parse_pokemon(token: str) -> dict[str, Any]:
+    token = token.strip()
+    if ":" in token:
+        name, moves = token.split(":", 1)
+        parts = [m.strip() for m in moves.split("/") if m.strip()]
+        spec: dict[str, Any] = {"name": name.strip()}
+        if parts:
+            spec["fast_move"] = parts[0]
+            if len(parts) > 1:
+                spec["charged_moves"] = parts[1:3]
+        return spec
+    return {"name": token}
+
+
+def parse_team(text: str) -> list[dict[str, Any]]:
+    return [parse_pokemon(t) for t in text.split(",") if t.strip()]
+
+
+def _pct(x: float) -> str:
+    return f"{100 * x:.0f} %"
+
+
+def render(tool: str, r: dict[str, Any]) -> str:
+    if "error" in r:
+        return f"Error: {r['error']}"
+    L: list[str] = []
+    if tool == "top_rankings":
+        L.append(f"Ranking PvPoke — {r['format']} / {r['category']} (gamemaster {r['gamemaster']})")
+        for x in r["rankings"]:
+            L.append(f"{x['rank']:>4}. {x['name']:<28} {x['score']:>5}  {'/'.join(x['moveset'])}")
+        L.append(r["note"])
+    elif tool == "simulate_battle":
+        L.append(f"A: {r['a']['name']} {r['a']['fastMove']} | {', '.join(r['a']['chargedMoves'])}  (PC {r['a']['stats']['cp']})")
+        L.append(f"B: {r['b']['name']} {r['b']['fastMove']} | {', '.join(r['b']['chargedMoves'])}  (PC {r['b']['stats']['cp']})")
+        for s, x in r["results"].items():
+            ra = x["ratings"][0]
+            L.append(f"  Escudos {s}: rating A = {ra} ({'gana A' if ra > 500 else 'gana B' if ra < 500 else 'empate'}), PS restantes {x['hpLeft']}")
+            for line in x.get("log", []):
+                L.append(f"     {line}")
+        L.append(r["note"])
+    elif tool == "analyze_team":
+        m = r["metrics"]
+        L.append(f"Formato {r['format']['key']} — meta top {r['metaSize']} — escenarios {', '.join(r['scenarios'])}")
+        L.append(f"Cobertura {_pct(m['coverage'])} | cobertura doble {_pct(m['robustCoverage'])} | puntuación de equipo {m['teamScore']}")
+        for w in r["warnings"]:
+            L.append(f"  ⚠ {w}")
+        for p in r["members"]:
+            worst = ", ".join("%s (%d)" % (x["opponent"], x["rating"]) for x in p["worstMatchups"][:3])
+            L.append(f"- {p['pokemon']['name']}: rating medio {p['avgRating']}, gana a {p['winsVsMeta']}/{r['metaSize']}; "
+                     f"peores: {worst}")
+        L.append("Amenazas (ningún o un solo miembro gana):")
+        for t in r["threats"][:8]:
+            L.append(f"  #{t['metaRank']:<3} {t['name']:<26} mejor respuesta {t['bestAnswer']} ({t['bestRating']}), ganan {t['membersThatWin']}")
+        tp = r["typeProfile"]
+        L.append(f"Debilidades compartidas: {', '.join(tp['sharedWeaknesses']) or 'ninguna'}; "
+                 f"tipos sin resistencia en el equipo: {', '.join(tp['unresistedTypes']) or 'ninguno'}")
+        for t in r.get("bestTrios", []):
+            L.append(f"  Trío {', '.join(t['members'])}: cobertura {_pct(t['coverage'])}, puntuación {t['teamScore']}")
+    elif tool == "suggest_team_members":
+        c = r["current"]
+        L.append(f"Equipo actual: cobertura {_pct(c['coverage'])}, puntuación {c['teamScore']} (meta top {r['metaSize']})")
+        for s in r["suggestions"]:
+            L.append(f"- {s['pokemon']['name']} (#{s['metaRank']}, {s['pokemon']['fastMove']} | {', '.join(s['pokemon']['chargedMoves'])}): "
+                     f"cobertura {_pct(s['coverage'])} ({s['deltaCoverage']:+.3f}), puntuación {s['teamScore']} ({s['deltaTeamScore']:+d})")
+    elif tool == "find_counters":
+        L.append(f"Counters de {r['target']['name']} en {r['format']}:")
+        for c in r["counters"]:
+            L.append(f"- {c['pokemon']['name']:<28} medio {c['avg']}  {c['ratings']}")
+    elif tool == "team_preview":
+        a, b = r["recommendedMaximin"], r["recommendedAverage"]
+        L.append(f"Trío más seguro (maximin): {', '.join(a['trio'])} — peor caso {a['worstCase']} vs {', '.join(a['worstAgainst'])}, media {a['average']}")
+        L.append(f"Trío de mejor media: {', '.join(b['trio'])} — media {b['average']}, peor caso {b['worstCase']}")
+        L.append("Sus Pokémon peor respondidos por mi equipo:")
+        for t in r["theirThreats"][:4]:
+            L.append(f"  {t['opponent']}: mi mejor respuesta {t['myBestAnswer']} ({t['bestRating']}), ganan {t['myMembersThatWin']}")
+        L.append("Heurística, no solución exacta del 3v3 (ver README).")
+    elif tool == "pokemon_info":
+        b = r["defaultBuild"]
+        L.append(f"{r['name']} (#{r['dex']}) — tipos {'/'.join(r['types'])} — base {r['baseStats']}")
+        L.append(f"Formato {r['format']}: {'legal' if r['legalInFormat'] else 'NO legal'} ({r['legalityNote']})")
+        st = b["stats"]
+        L.append(f"Build por defecto: nivel {st['level']} IVs {st['ivs']} PC {st['cp']} | {b['fastMove']} | {', '.join(b['chargedMoves'])}")
+        L.append("Débil a: " + ", ".join(f"{t} x{v}" for t, v in r["weaknesses"].items()))
+        L.append("Resiste: " + ", ".join(f"{t} x{v}" for t, v in r["resistances"].items()))
+        L.append("Rápidos: " + ", ".join(m["id"] + ("*" if m["elite"] else "") for m in r["fastMoves"]))
+        L.append("Cargados: " + ", ".join(m["id"] + ("*" if m["elite"] else "") for m in r["chargedMoves"]) + "   (* = élite)")
+        pv = r.get("pvpoke")
+        if pv:
+            L.append(f"PvPoke: puesto {pv['rank']}, puntuación {pv['score']}, roles {pv['roleScores']}")
+            L.append(f"Mejores enfrentamientos: {', '.join(m['opponent'] for m in pv['topMatchups'] or [])}")
+            L.append(f"Principales counters: {', '.join(m['opponent'] for m in pv['topCounters'] or [])}")
+        else:
+            L.append("Sin entrada en el ranking de PvPoke para este formato.")
+    elif tool == "list_formats":
+        for f in r["formats"]:
+            L.append(f"{f['key']:<28} {f['title']}  (PC {f['cp']}, equipo {f['teamSize']})")
+    else:
+        return json.dumps(r, ensure_ascii=False, indent=1)
+    return "\n".join(L)
+
+
+def _looks_like_format(tok: str) -> bool:
+    if tok.startswith(("gbl-", "pp-")):
+        return True
+    cup, _, cp = tok.partition(":")
+    return bool(cup) and cp.isdigit()
+
+
+def _split_trailing_format(text: str) -> tuple[str, str | None]:
+    parts = text.strip().rsplit(" ", 1)
+    if len(parts) == 2 and _looks_like_format(parts[1]):
+        return parts[0].strip(), parts[1]
+    return text.strip(), None
+
+
+def run_command(tb: Toolbox, line: str) -> str:
+    line = line.strip()
+    if not line.startswith("/"):
+        return HELP
+    cmd, _, rest = line[1:].partition(" ")
+    rest = rest.strip()
+    cmd = cmd.lower()
+    try:
+        if cmd in ("ayuda", "help", "h"):
+            return HELP
+        if cmd in ("formatos", "formats"):
+            return render("list_formats", tb.list_formats())
+        if cmd in ("estado", "status"):
+            return render("data_status", tb.data_status())
+        if cmd == "top":
+            a = shlex.split(rest)
+            fmt = a[0] if a else None
+            n = int(a[1]) if len(a) > 1 else 20
+            cat = a[2] if len(a) > 2 else "overall"
+            return render("top_rankings", tb.top_rankings(fmt, cat, n))
+        if cmd == "info":
+            name, fmt = _split_trailing_format(rest)
+            return render("pokemon_info", tb.pokemon_info(name, fmt))
+        if cmd in ("ataque", "move"):
+            return render("move_info", tb.move_info(rest))
+        if cmd == "sim":
+            left, _, right = rest.partition(" vs ")
+            right, fmt = _split_trailing_format(right)
+            return render("simulate_battle", tb.simulate_battle(parse_pokemon(left), parse_pokemon(right), fmt))
+        if cmd in ("equipo", "team"):
+            fmt, _, team = rest.partition(" ")
+            return render("analyze_team", tb.analyze_team(parse_team(team), fmt))
+        if cmd in ("sugerir", "suggest"):
+            fmt, _, team = rest.partition(" ")
+            return render("suggest_team_members", tb.suggest_team_members(parse_team(team), fmt))
+        if cmd == "counters":
+            fmt, _, target = rest.partition(" ")
+            return render("find_counters", tb.find_counters(parse_pokemon(target), fmt))
+        if cmd == "preview":
+            fmt, _, teams = rest.partition(" ")
+            mine, _, theirs = teams.partition("|")
+            return render("team_preview", tb.team_preview(parse_team(mine), parse_team(theirs), fmt))
+    except (ValueError, IndexError) as exc:
+        return f"Error: {exc}\n\n{HELP}"
+    return f"Comando desconocido: /{cmd}\n\n{HELP}"

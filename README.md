@@ -1,0 +1,129 @@
+# Pokémon GO PvP Coach
+
+Chatbot de entrenamiento para el PvP de Pokémon GO, en dos formatos:
+
+- **GO Battle League (GBL)**: equipos de 3; Liga Super Ball, Ultra Ball, Master Ball y copas temporales.
+- **Play! Pokémon**: equipo registrado de hasta 6, se eligen 3 por juego y las listas del rival son visibles.
+
+Construye y analiza equipos, simula enfrentamientos y consulta rankings que se actualizan solos desde los
+datos públicos de [PvPoke](https://github.com/pvpoke/pvpoke). La IA (Gemini, API de Google) solo **conversa**.
+Todos los números (rankings, daños, resultados) los calcula código determinista mediante *function calling*,
+de modo que el modelo no los inventa.
+
+## Arquitectura
+
+```
+usuario ──► CLI / web ──► CoachAgent (Gemini REST, function calling)
+                               │  (sin clave: modo de comandos)
+                               ▼
+                         Toolbox (tools.py) ── herramientas deterministas
+                               │
+     ┌─────────────────────────┼──────────────────────────┐
+     ▼                         ▼                          ▼
+gamemaster.py             battle.py                  analysis.py
+especies, ataques,        simulador 1v1 por          formatos, meta, análisis de equipo,
+tipos, PC/IV, filtros     turnos (ratings 0-1000)    sugerencias, counters, team preview
+de copas
+     ▲
+data.py ── descarga y caché de src/data de PvPoke (gamemaster + rankings), TTL 24 h
+```
+
+| Herramienta | Qué hace |
+|---|---|
+| `top_rankings` | Top de PvPoke por formato y rol (overall, leads, closers, switches, chargers, attackers, consistency) |
+| `pokemon_info` | Tipos, estadísticas, ataques (élite marcados), debilidades, legalidad y ranking en el formato |
+| `move_info`, `type_effectiveness` | Datos PvP de un ataque; multiplicador de tipos |
+| `simulate_battle` | 1v1 en escenarios 0-0, 1-1 y 2-2 de escudos, o uno concreto, con registro opcional |
+| `analyze_team` | Cobertura del meta, amenazas, perfil de tipos, legalidad; con 6 Pokémon, los mejores tríos |
+| `suggest_team_members` | Candidatos del ranking ordenados según cuánto mejoran la cobertura del equipo |
+| `find_counters` | Mejores respuestas del meta a un Pokémon |
+| `team_preview` | Play! Pokémon: qué 3 llevar frente a la lista de 6 del rival |
+
+Formatos: `gbl-great`, `gbl-ultra`, `gbl-master`, `pp-championship`, `pp-laic2027`, y cualquier copa
+del gamemaster de PvPoke como `copa:pc` (p. ej. `mountain:1500`). `python -m pogo_coach cmd /formatos` los lista.
+
+## Instalación
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env              # y pega tu GEMINI_API_KEY
+python -m pogo_coach update       # descarga gamemaster y rankings actuales
+```
+
+La clave se obtiene gratis en Google AI Studio (https://aistudio.google.com/apikey). El nivel gratuito tiene
+límites de peticiones por minuto y por día que varían según el modelo; los vigentes se consultan en AI Studio.
+Una sola respuesta del coach puede gastar varias peticiones (una por cada ronda de herramientas).
+`python -m pogo_coach models` lista los modelos disponibles para tu clave; el modelo se elige con `GEMINI_MODEL`.
+
+## Uso
+
+```bash
+python -m pogo_coach chat -v      # chat en terminal (-v muestra las herramientas usadas)
+python -m pogo_coach serve        # interfaz web en http://127.0.0.1:8000 (uso local: no tiene autenticación)
+python -m pogo_coach cmd /equipo gbl-great Medicham, Azumarill, Registeel
+python -m pogo_coach cmd "/preview pp-championship Medicham, Azumarill, Registeel, Lickitung, Stunfisk Galarian, Altaria | Melmetal, Clefable, Cramorant, Quagsire, Florges, Corsola Galarian"
+```
+
+Sin `GEMINI_API_KEY` el chat y la web pasan al **modo de comandos** (`/ayuda`). Para fijar ataques se usa
+`Nombre:RAPIDO/CARGADO1/CARGADO2`, con ids en inglés. En el modo de comandos los nombres de especie aceptan
+alias en español ("oscuro", "de Galar"), pero los ataques deben ir en inglés. Con IA, el modelo traduce.
+
+Ejemplos de preguntas al chat:
+- "Tengo Medicham y Azumarill para Super Ball, ¿qué tercero me conviene?"
+- "¿Qué gana mi Registeel con 1 escudo contra Clefable?"
+- "Para un torneo Play! Pokémon, analiza este equipo de 6: …"
+- "Mi rival registró Melmetal, Clefable, Cramorant, Quagsire, Florges y Corsola de Galar; ¿qué 3 llevo?"
+
+## Datos y actualización
+
+- La fuente es el repositorio de PvPoke (licencia MIT): `gamemaster.json` y `rankings/<copa>/<rol>/rankings-<pc>.json`.
+  Se descarga a `data/cache/` (no se versiona) y se refresca cada 24 h (`POGO_CACHE_TTL_HOURS`) o con `update`.
+  Si la red falla se usa la copia anterior. `status` muestra el timestamp del gamemaster.
+- Reglas de Play! Pokémon tomadas del *Pokémon GO Tournament Handbook*, revisión del 1 de septiembre de 2026:
+  equipo de 3 a 6, fijo durante el torneo; 3 por juego; lista de vista previa con especie, PC y ataques;
+  sin números de Pokédex repetidos; sin Pokémon megaevolucionados salvo que un formato limitado anunciado diga
+  otra cosa; mejor de 3 (finales al mejor de 5). La **Banned Pokémon List** oficial no se descarga: compruébala tú.
+
+## Limitaciones
+
+1. **Los rankings de PvPoke no reflejan el uso real.** Salen de simulaciones, y si existe `editorScore`
+   la puntuación global pondera ese juicio editorial en un 75 % (`RankerOverall.js`). En este proyecto la
+   puntuación de PvPoke se usa como *peso* de cada rival del meta, es decir, como aproximación de su
+   frecuencia. Es un supuesto y no un dato medido.
+2. **El simulador es propio y aproximado; no es el motor de PvPoke.** Usa la misma fórmula de daño, los mismos
+   multiplicadores y la misma definición de rating, pero una política de decisión más simple (cebo solo cuando
+   el rival escudaría, escudos según una aproximación determinista de `wouldShield`). No modela:
+   - cambios de forma salvo el disfraz de Mimikyu,
+   - la bonificación de ataques mega,
+   - buffs con probabilidad menor que 1,
+   - retardos de animación ni cambios de Pokémon.
+
+   Contraste en la Liga Super Ball, sobre los 5 mejores enfrentamientos y los 5 counters que PvPoke publica de
+   cada uno de los 150 primeros (n = 1500 por escenario):
+
+   | Escenario | Acuerdo ganar/perder | Error absoluto medio del rating | Mediana |
+   |---|---|---|---|
+   | 0-0 escudos | 93,5 % | 33 | 0 |
+   | 1-1 escudos | 90,6 % | 62 | 18 |
+
+   Son casos extremos, más fáciles de acertar que un enfrentamiento parejo. El acuerdo en enfrentamientos
+   cerrados será menor. Los tests (`tests/test_battle.py`) exigen al menos 88 % y 85 %.
+3. **Las métricas de equipo son heurísticas declaradas**, no verdades del juego: cobertura, puntuación de
+   equipo y el criterio maximin de `team_preview`. Se definen en `analysis.py`. El 3v3 real depende del
+   orden, de los cambios y de la información disponible, y eso no se modela.
+4. **Formato LAIC 2027**: sus reglas se toman de cómo PvPoke define la copa (incluye megas listadas por id).
+   Eso no coincide con la regla general del manual (sin megaevolucionados), así que es un formato limitado
+   que hay que verificar en laic.gg.
+5. Los IVs y niveles por defecto son los de PvPoke. Si tus Pokémon tienen otros, indícalos: cambian
+   *breakpoints* y resultados.
+
+## Desarrollo
+
+```bash
+python -m pytest -q   # requiere red la primera vez para descargar datos
+```
+
+Las constantes de daño, CPM, tabla de tipos, filtros de copas y heurística de escudos derivan de PvPoke
+(MIT); ver `THIRD_PARTY_PVPOKE_LICENSE.txt`. Pokémon y Pokémon GO son marcas de sus respectivos titulares.
+Este proyecto no está afiliado a Niantic, The Pokémon Company ni PvPoke.
