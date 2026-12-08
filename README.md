@@ -75,6 +75,31 @@ Ejemplos de preguntas al chat:
 - "Para un torneo Play! Pokémon, analiza este equipo de 6: …"
 - "Mi rival registró Melmetal, Clefable, Cramorant, Quagsire, Florges y Corsola de Galar; ¿qué 3 llevo?"
 
+## En el teléfono (Android)
+
+`webapp/` es una web app instalable (PWA) que ejecuta el mismo código Python **dentro del navegador** con
+[Pyodide](https://pyodide.org) (Python compilado a WebAssembly), en un Web Worker. No hay servidor:
+- los datos de PvPoke se descargan desde el teléfono y se guardan en IndexedDB (se refrescan cada 24 h);
+- la clave de Gemini se guarda solo en el navegador del teléfono y se envía únicamente a Google;
+- tras la primera carga funciona sin conexión (salvo el chat con IA, que necesita a Gemini).
+
+Construcción: `python scripts/build_webapp.py` genera `dist/webapp/`, una carpeta estática que se publica en
+cualquier hosting **HTTPS** (requisito del navegador para instalar la app y usar el service worker).
+El workflow `.github/workflows/webapp.yml` la construye en cada push (artefacto descargable `webapp`) y la
+publica en GitHub Pages si la variable de repositorio `PAGES_ENABLED` es `true`.
+
+Instalación en Android: abrir la URL en Chrome → menú ⋮ → «Instalar app» (o «Agregar a pantalla de inicio»)
+→ abrir desde el icono → ⚙ Ajustes → pegar la clave de Gemini → «Cargar» para elegir modelo → Guardar.
+
+Detalles verificados en Chromium con un Pixel 7 emulado (no en un teléfono real):
+- arranque 2,9 s la primera vez en un equipo de escritorio con buena conexión (descarga ~10 MB de Python
+  y ~3 MB de datos); 1,7 s en las siguientes, sin volver a pedir datos a GitHub; también arranca sin conexión;
+- la operación más pesada (`/sugerir` en Super Ball: 80 candidatos × 50 rivales × 3 escenarios) tarda
+  2,0 s en el navegador frente a 1,2 s en CPython. En un teléfono será más lento; cada respuesta
+  muestra su tiempo;
+- Pyodide 314 debe cargarse como módulo (`pyodide.mjs`): con `importScripts()` en un worker clásico falla
+  en Chromium.
+
 ## Datos y actualización
 
 - La fuente es el repositorio de PvPoke (licencia MIT): `gamemaster.json` y `rankings/<copa>/<rol>/rankings-<pc>.json`.
@@ -121,7 +146,9 @@ Ejemplos de preguntas al chat:
 ## Desarrollo
 
 ```bash
-python -m pytest -q   # requiere red la primera vez para descargar datos
+python -m pytest -q                 # requiere red la primera vez para descargar datos
+python scripts/build_webapp.py      # web app para el teléfono en dist/webapp
+python scripts/make_icons.py        # regenerar iconos
 ```
 
 Las constantes de daño, CPM, tabla de tipos, filtros de copas y heurística de escudos derivan de PvPoke

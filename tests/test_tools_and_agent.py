@@ -72,7 +72,7 @@ class _FakeResp:
 def test_agent_function_calling_loop(tb, monkeypatch):
     calls = []
 
-    def fake_post(url, json=None, headers=None, timeout=None):
+    def fake_post(url, json, headers=None, timeout=None):
         calls.append(json)
         if len(calls) == 1:
             return _FakeResp({"candidates": [{"content": {"role": "model", "parts": [
@@ -84,7 +84,7 @@ def test_agent_function_calling_loop(tb, monkeypatch):
         assert json["contents"][-2]["parts"][0]["thoughtSignature"] == "abc"
         return _FakeResp({"candidates": [{"content": {"role": "model", "parts": [{"text": "Top 3 listo."}]}}]})
 
-    monkeypatch.setattr(agent_mod.requests, "post", fake_post)
+    monkeypatch.setattr(agent_mod.net, "post_json", fake_post)
     ag = agent_mod.CoachAgent(tb, model="test-model", api_key="fake")
     turn = ag.ask("¿Cuál es el top 3 de Super Ball?")
     assert turn.reply == "Top 3 listo."
@@ -93,7 +93,7 @@ def test_agent_function_calling_loop(tb, monkeypatch):
 
 
 def test_agent_rolls_back_history_on_error(tb, monkeypatch):
-    monkeypatch.setattr(agent_mod.requests, "post",
+    monkeypatch.setattr(agent_mod.net, "post_json",
                         lambda *a, **k: _FakeResp({"error": {"message": "quota"}}, status=429))
     ag = agent_mod.CoachAgent(tb, model="m", api_key="fake")
     with pytest.raises(agent_mod.LLMError):

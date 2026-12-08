@@ -12,9 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import requests
-
-from . import config
+from . import config, net
 
 RANKING_CATEGORIES = ("overall", "leads", "closers", "switches", "chargers", "attackers", "consistency")
 _TIMEOUT = 60
@@ -55,13 +53,13 @@ def _is_fresh(rel: str) -> bool:
 def latest_pvpoke_commit() -> dict[str, str] | None:
     """Commit más reciente de PvPoke (API pública de GitHub; puede fallar por límite de tasa)."""
     try:
-        r = requests.get(config.PVPOKE_COMMITS_API, timeout=_TIMEOUT,
-                         headers={"Accept": "application/vnd.github+json"})
+        r = net.get(config.PVPOKE_COMMITS_API, timeout=_TIMEOUT,
+                    headers={"Accept": "application/vnd.github+json"})
         if r.status_code != 200:
             return None
         j = r.json()
         return {"sha": j["sha"], "date": j["commit"]["committer"]["date"]}
-    except (requests.RequestException, KeyError, ValueError):
+    except (net.NetError, KeyError, ValueError):
         return None
 
 
@@ -76,12 +74,13 @@ def fetch(rel: str, force: bool = False, allow_stale: bool = True) -> Any:
         return json.loads(p.read_text(encoding="utf-8"))
     url = f"{config.PVPOKE_RAW}/{rel}"
     try:
-        r = requests.get(url, timeout=_TIMEOUT)
+        r = net.get(url, timeout=_TIMEOUT)
         if r.status_code == 404:
             raise DataError(f"PvPoke no publica {rel} (404).")
-        r.raise_for_status()
+        if r.status_code != 200:
+            raise net.NetError(f"HTTP {r.status_code}")
         payload = r.json()
-    except (requests.RequestException, ValueError) as exc:
+    except (net.NetError, ValueError) as exc:
         if allow_stale and p.exists():
             return json.loads(p.read_text(encoding="utf-8"))
         raise DataError(f"No se pudo descargar {url}: {exc}") from exc
@@ -103,12 +102,12 @@ def rankings(cup: str, cp: int, category: str = "overall", force: bool = False) 
     return fetch(f"rankings/{cup}/{category}/rankings-{cp}.json", force=force)
 
 
-def update_all(extra: list[tuple[str, int]] | None = None) -> dict[str, Any]:
+def update_all(extra: list[tuple[str, int]] | None = None, include_featured: bool = True) -> dict[str, Any]:
     """Fuerza la descarga del gamemaster y de los rankings 'overall' de las ligas abiertas, de
-    los formatos destacados por PvPoke y de las copas ``extra``."""
+    los formatos destacados por PvPoke (si ``include_featured``) y de las copas ``extra``."""
     gm = gamemaster(force=True)
     cups = [("all", 1500), ("all", 2500), ("all", 10000)]
-    for f in gm.get("formats", []):
+    for f in gm.get("formats", []) if include_featured else []:
         if f.get("cup") not in ("custom",) and not f.get("hideRankings"):
             cups.append((f["cup"], int(f["cp"])))
     cups += list(extra or [])

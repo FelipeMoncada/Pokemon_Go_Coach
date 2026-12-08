@@ -5,9 +5,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-import requests
-
-from . import config
+from . import config, net
 from .tools import Toolbox, gemini_function_declarations
 
 SYSTEM_PROMPT = """Eres un entrenador (coach) de combate PvP de Pokémon GO. Respondes en español, con precisión y sin complacencia.
@@ -33,7 +31,10 @@ class LLMError(RuntimeError):
 
 def _post(model: str, body: dict[str, Any], key: str) -> dict[str, Any]:
     url = f"{config.GEMINI_API_BASE}/models/{model}:generateContent"
-    r = requests.post(url, json=body, headers={"x-goog-api-key": key}, timeout=120)
+    try:
+        r = net.post_json(url, body, headers={"x-goog-api-key": key}, timeout=120)
+    except net.NetError as exc:
+        raise LLMError(str(exc)) from exc
     if r.status_code != 200:
         try:
             msg = r.json().get("error", {}).get("message", r.text)
@@ -47,8 +48,11 @@ def list_models(key: str | None = None) -> list[dict[str, Any]]:
     key = key or config.gemini_api_key()
     if not key:
         raise LLMError("Falta GEMINI_API_KEY.")
-    r = requests.get(f"{config.GEMINI_API_BASE}/models", headers={"x-goog-api-key": key},
-                     params={"pageSize": 200}, timeout=60)
+    try:
+        r = net.get(f"{config.GEMINI_API_BASE}/models", headers={"x-goog-api-key": key},
+                    params={"pageSize": 200}, timeout=60)
+    except net.NetError as exc:
+        raise LLMError(str(exc)) from exc
     if r.status_code != 200:
         raise LLMError(f"Gemini respondió {r.status_code}: {r.text[:300]}")
     return [{"name": m["name"].removeprefix("models/"), "displayName": m.get("displayName")}

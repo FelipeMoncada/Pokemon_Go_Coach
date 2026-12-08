@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1d4ed8">
+<meta name="description" content="Coach de PvP para Pokémon GO: GO Battle League y Play! Pokémon">
+<title>Coach PvP</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icons/icon-192.png" alt="" width="28" height="28">
+    <div>
+      <h1>Coach PvP</h1>
+      <p id="status" class="status" role="status">Iniciando…</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="btn-new" class="icon-btn" type="button" title="Nueva conversación" aria-label="Nueva conversación">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button id="btn-settings" class="icon-btn" type="button" title="Ajustes" aria-label="Ajustes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="log" aria-live="polite"></main>
+
+<section class="composer">
+  <div id="chips" class="chips" aria-label="Accesos rápidos"></div>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Pregunta por equipos, rankings o combates…" autocomplete="off" enterkeyhint="send"></textarea>
+    <button id="send" class="send" type="submit" aria-label="Enviar" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2-7z"/></svg>
+    </button>
+  </form>
+</section>
+
+<dialog id="settings">
+  <form method="dialog" class="sheet">
+    <h2>Ajustes</h2>
+
+    <label for="key">Clave de Gemini (Google AI Studio)</label>
+    <div class="row">
+      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <button id="toggle-key" type="button" class="ghost">Ver</button>
+    </div>
+    <p class="hint">Se guarda solo en este teléfono (almacenamiento del navegador, sin cifrar) y se envía únicamente a
+      generativelanguage.googleapis.com. Sin clave funciona el modo de comandos (<code>/ayuda</code>).
+      Obtenla en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+
+    <label for="model">Modelo</label>
+    <div class="row">
+      <select id="model"></select>
+      <button id="load-models" type="button" class="ghost">Cargar</button>
+    </div>
+    <p id="models-msg" class="hint"></p>
+
+    <h3>Datos</h3>
+    <p id="data-info" class="hint">—</p>
+    <button id="update-data" type="button" class="ghost wide">Actualizar datos de PvPoke ahora</button>
+
+    <div class="sheet-actions">
+      <button id="clear-key" type="button" class="danger">Borrar clave</button>
+      <button id="save" value="save" class="primary">Guardar</button>
+    </div>
+    <p class="hint small">Datos: PvPoke (MIT). No afiliado a Niantic, The Pokémon Company ni PvPoke.</p>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
