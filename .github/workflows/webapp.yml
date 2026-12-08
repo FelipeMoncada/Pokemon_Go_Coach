@@ -1,6 +1,6 @@
 name: webapp
-# Construye la web app para el teléfono. La publica en GitHub Pages solo si la variable
-# de repositorio PAGES_ENABLED vale "true" (Pages con origen "GitHub Actions").
+# Construye la web app para el teléfono y la publica en GitHub Pages
+# (requiere Settings → Pages → Source: "GitHub Actions").
 on:
   push:
     paths: ["webapp/**", "pogo_coach/**", "scripts/build_webapp.py", ".github/workflows/webapp.yml"]
@@ -25,12 +25,10 @@ jobs:
         with:
           name: webapp
           path: dist/webapp
-      - if: ${{ vars.PAGES_ENABLED == 'true' }}
-        uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/webapp
   deploy:
-    if: ${{ vars.PAGES_ENABLED == 'true' }}
     needs: build
     runs-on: ubuntu-latest
     environment:

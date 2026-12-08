@@ -85,8 +85,8 @@ Ejemplos de preguntas al chat:
 
 Construcción: `python scripts/build_webapp.py` genera `dist/webapp/`, una carpeta estática que se publica en
 cualquier hosting **HTTPS** (requisito del navegador para instalar la app y usar el service worker).
-El workflow `.github/workflows/webapp.yml` la construye en cada push (artefacto descargable `webapp`) y la
-publica en GitHub Pages si la variable de repositorio `PAGES_ENABLED` es `true`.
+El workflow `.github/workflows/webapp.yml` la construye en cada push y la publica en GitHub Pages
+(Settings → Pages → Source: «GitHub Actions»): https://felipemoncada.github.io/pokemon_go_coach/
 
 Instalación en Android: abrir la URL en Chrome → menú ⋮ → «Instalar app» (o «Agregar a pantalla de inicio»)
 → abrir desde el icono → ⚙ Ajustes → pegar la clave de Gemini → «Cargar» para elegir modelo → Guardar.
