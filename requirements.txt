@@ -2,3 +2,4 @@ requests>=2.31
 fastapi>=0.110
 uvicorn>=0.29
 pytest>=8.0
+httpx2>=2.13  # requerido por fastapi.testclient en los tests
