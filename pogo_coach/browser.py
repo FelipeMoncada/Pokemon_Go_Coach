@@ -105,3 +105,39 @@ def update() -> str:
     if _agent is not None:
         _agent.toolbox = _tb()
     return _ok(res)
+
+
+def run_tool(name: str, args_json: str) -> str:
+    """Ejecuta una herramienta con argumentos estructurados (asistente con botones) y devuelve el texto."""
+    import json as _json
+
+    from .commands import render
+    t0 = time.time()
+    try:
+        args = _json.loads(args_json or "{}")
+    except ValueError:
+        return _err("Argumentos inválidos.")
+    out = render(name, _tb().call(name, args))
+    return _ok({"reply": out, "seconds": round(time.time() - t0, 2)})
+
+
+def species(format_key: str = "gbl-great") -> str:
+    """Pokémon legales del formato en orden de ranking de PvPoke (para el selector con sugerencias)."""
+    from .analysis import get_meta, resolve_format
+    tb = _tb()
+    try:
+        fmt = resolve_format(tb.gm, format_key)
+        rows = get_meta(tb.gm, fmt).rows
+    except (ValueError, data.DataError) as exc:
+        return _err(str(exc))
+    out = []
+    for i, r in enumerate(rows):
+        sp = tb.gm.species.get(r["speciesId"])
+        if sp is None or (fmt.cup != fmt.rankings_cup and not tb.gm.cup_allows(sp, fmt.cup, fmt.cp)[0]):
+            continue
+        out.append([sp.species_id, sp.name, i + 1, "/".join(sp.real_types)])
+    return _ok(out)
+
+
+def formats() -> str:
+    return _ok(_tb().list_formats()["formats"])

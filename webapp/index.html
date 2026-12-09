@@ -38,6 +38,9 @@
 <section class="composer">
   <div id="chips" class="chips" aria-label="Accesos rápidos"></div>
   <form id="form">
+    <button id="btn-assistant" class="assist" type="button" aria-label="Asistente con botones" title="Asistente con botones">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    </button>
     <textarea id="input" rows="1" placeholder="Pregunta por equipos, rankings o combates…" autocomplete="off" enterkeyhint="send"></textarea>
     <button id="send" class="send" type="submit" aria-label="Enviar" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2-7z"/></svg>
@@ -89,6 +92,11 @@
   </form>
 </dialog>
 
+<dialog id="assistant">
+  <div id="assistant-body" class="sheet"></div>
+</dialog>
+
 <script src="app.js"></script>
+<script src="assistant.js"></script>
 </body>
 </html>

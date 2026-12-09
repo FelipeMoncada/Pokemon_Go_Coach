@@ -113,6 +113,18 @@ Detalles verificados en Chromium con un Pixel 7 emulado (no en un teléfono real
 - Pyodide 314 debe cargarse como módulo (`pyodide.mjs`): con `importScripts()` en un worker clásico falla
   en Chromium.
 
+## Asistente con botones (modo gratis)
+
+En la app, los accesos rápidos y el botón ▦ abren un asistente en el que todo se elige con toques:
+- **Acción:** armar, analizar, fortalezas y debilidades, sustituir, siguiente miembro, combate, counters, ficha,
+  qué 3 llevar, practicar en GBL o ranking.
+- **Formato** y **Pokémon:** un buscador muestra primero los más usados según PvPoke y filtra al escribir.
+- **Extras:** escudos para los combates; rol y tamaño para los rankings.
+- **Equipos guardados:** 💾 guarda el equipo en el teléfono (`localStorage`) y 📁 lo carga; mantener pulsado
+  📁 lo borra.
+
+El asistente llama directamente a las herramientas (`browser.run_tool`), sin pasar por el intérprete de texto.
+
 ## Construcción y corrección de equipos (`pogo_coach/teambuilder.py`)
 
 | Función | Qué hace | Ejemplo en el modo gratis |
@@ -137,8 +149,9 @@ Criterios (discutibles, por eso explícitos):
 
 ## Apoyar el proyecto (botón opcional)
 
-`SUPPORT_URL` en `webapp/app.js` muestra un botón ♥ en la cabecera con ese enlace (Ko-fi, Buy Me a Coffee,
-PayPal.me, Mercado Pago, GitHub Sponsors…). Vacío, el botón no aparece. Pokémon es propiedad intelectual de
+`SUPPORT_URL` en `webapp/app.js` muestra un botón ♥ en la cabecera; ahora apunta a Mercado Pago. Vacío, el
+botón no aparece. `.github/FUNDING.yml` añade el mismo enlace al botón «Sponsor» del repositorio, que se
+activa en Settings → General → Features → Sponsorships. Pokémon es propiedad intelectual de
 terceros; pedir donaciones es menos problemático que vender o poner anuncios, pero no está exento de riesgo.
 
 ## Datos y actualización

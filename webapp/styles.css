@@ -93,3 +93,30 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 .danger { border: 1px solid var(--danger); background: transparent; color: var(--danger); }
 .sheet-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 14px; }
 a { color: var(--accent); }
+
+/* ---------- asistente ---------- */
+.assist { width: 46px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+  color: var(--accent); display: grid; place-items: center; cursor: pointer; flex: none; }
+.assist svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; }
+.seg { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg-btn { flex: none; min-height: 40px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg);
+  color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 6px 14px; white-space: nowrap; }
+.seg-btn.on, .chip.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+.chip.small { padding: 5px 10px; font-size: 13px; }
+.chip-select { border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 999px;
+  padding: 6px 10px; font: inherit; font-size: 13.5px; max-width: 100%; }
+.picker { margin-top: 6px; }
+.search { width: 100%; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); font: inherit; margin-top: 4px; }
+.sugg { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.sugg-btn { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 42px;
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg);
+  font: inherit; text-align: left; cursor: pointer; }
+.sugg-btn small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.primary:disabled { opacity: .45; cursor: default; }
+#assistant .sheet { max-height: 88dvh; overflow-y: auto; padding-bottom: 0; }
+#assistant .sheet > * { flex: none; }
+#assistant .sheet-actions { position: sticky; bottom: 0; background: var(--surface); margin: 10px -16px 0;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }

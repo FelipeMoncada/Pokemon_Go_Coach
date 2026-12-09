@@ -6,7 +6,7 @@
 const BUILD = "__BUILD__";
 const APP_CACHE = "pogo-app-" + BUILD;
 const CDN_CACHE = "pogo-pyodide-v1";
-const APP_FILES = ["./", "index.html", "app.js", "worker.js", "styles.css", "manifest.webmanifest",
+const APP_FILES = ["./", "index.html", "app.js", "assistant.js", "worker.js", "styles.css", "manifest.webmanifest",
                    "pogo_coach.zip", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"];
 
 self.addEventListener("install", (e) => {

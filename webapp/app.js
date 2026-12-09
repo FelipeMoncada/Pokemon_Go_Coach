@@ -11,8 +11,8 @@ const PROVIDERS = {
           hint: "Plan gratuito de Google AI Studio (sin saldo, con límites). Crea la clave en aistudio.google.com/apikey." },
 };
 // Enlace de apoyo (donaciones). Vacío = el botón no aparece. Ver README, sección «Apoyar el proyecto».
-const SUPPORT_URL = "";
-const SUPPORT_LABEL = "Apoyar el proyecto";
+const SUPPORT_URL = "https://link.mercadopago.cl/felipealbarran";
+const SUPPORT_LABEL = "Apoyar el proyecto (Mercado Pago)";
 
 const LS = {
   provider: "pogo.provider",
@@ -217,28 +217,24 @@ const CHIPS_AI = [
   ["Play! Pokémon: qué 3 llevar", "Torneo Play! Pokémon. Mi equipo: … Equipo del rival: … ¿Qué 3 llevo?"],
   ["Counters", "¿Cuáles son los mejores counters de "],
 ];
+// Modo gratis: cada acceso rápido abre el asistente con botones en esa acción
 const CHIPS_FREE = [
-  ["Armar equipo", "arma un equipo con Medicham"],
-  ["Analizar equipo", "analiza mi equipo: Medicham, Azumarill, Registeel"],
-  ["Fortalezas y debilidades", "fortalezas y debilidades de Medicham, Azumarill, Registeel"],
-  ["¿A quién cambio?", "¿a quién sustituyo en Medicham, Azumarill, Registeel?"],
-  ["Equipo Play! Pokémon", "torneo Play! Pokémon: arma un equipo con Medicham y Azumarill"],
-  ["Practicar en GBL", "tríos para practicar en GBL con mi equipo de torneo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire"],
-  ["Qué 3 llevar", "qué 3 llevo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire | rival: Melmetal, Clefable, Cramorant, Florges, Corsola Galarian, Swampert"],
-  ["Combate", "¿quién gana Medicham vs Azumarill con 1 escudo?"],
-  ["Top Super Ball", "top 10 de Liga Super Ball"],
-  ["Ejemplos", "¿qué puedes hacer?"],
+  ["Armar equipo", "build"], ["Analizar equipo", "team"], ["Fortalezas y debilidades", "report"],
+  ["¿A quién cambio?", "improve"], ["Qué 3 llevar", "preview"], ["Practicar en GBL", "practice"],
+  ["Combate", "sim"], ["Counters", "counters"], ["Ranking", "top"], ["Ficha", "info"],
 ];
 function renderChips() {
   const box = $("chips");
   box.innerHTML = "";
-  for (const [label, text] of hasAI() ? CHIPS_AI : CHIPS_FREE) {
+  const ai = hasAI();
+  for (const [label, val] of ai ? CHIPS_AI : CHIPS_FREE) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "chip";
     b.textContent = label;
-    b.onclick = () => { input.value = text; autosize(); updateSendState(); input.focus();
-      input.setSelectionRange(text.length, text.length); };
+    b.onclick = ai
+      ? () => { input.value = val; autosize(); updateSendState(); input.focus(); input.setSelectionRange(val.length, val.length); }
+      : () => window.openAssistant && window.openAssistant(val);
     box.appendChild(b);
   }
 }
@@ -343,7 +339,7 @@ $("btn-new").onclick = async () => {
 function welcome() {
   addMsg("ai", hasAI()
     ? "Hola. Puedo analizar equipos de **GO Battle League** (3) y **Play! Pokémon** (6, eliges 3), consultar rankings de PvPoke y simular combates. Dime tu equipo y el formato."
-    : "Hola. Pregúntame en español, por ejemplo: «analiza mi equipo: Medicham, Azumarill, Registeel», «top 10 de Ultra Ball» o «counters de Clefable». Toca **Ejemplos** para ver más. Funciona gratis y sin cuentas; en Ajustes (⚙) puedes activar una IA gratuita para explicaciones más libres.");
+    : "Hola. Toca un botón de abajo (o el cuadriculado ▦ junto al cuadro de texto) para armar, analizar o corregir equipos eligiendo todo con toques. También puedes escribir en español, por ejemplo «arma un equipo con Medicham». Funciona gratis y sin cuentas.");
 }
 
 // ---------- arranque ----------

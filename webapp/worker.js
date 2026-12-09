@@ -63,7 +63,11 @@ async function call(fn, args) {
   return out;
 }
 
-self.onmessage = async (ev) => {
+// Las llamadas se atienden de a una: Python no es reentrante y así no se solapan las sincronizaciones de IndexedDB.
+let queue = Promise.resolve();
+self.onmessage = (ev) => { queue = queue.then(() => handle(ev)); };
+
+async function handle(ev) {
   const { id, fn, args } = ev.data;
   try {
     const out = await call(fn, args);
@@ -72,4 +76,4 @@ self.onmessage = async (ev) => {
     ready = null;  // permitir reintentar la inicialización
     self.postMessage({ id, ok: false, error: String(err && err.message ? err.message : err) });
   }
-};
+}

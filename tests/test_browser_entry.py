@@ -19,3 +19,18 @@ def test_browser_entry_points(gm, monkeypatch):
     r = json.loads(browser.chat("hola", "", "m"))
     assert not r["ok"] and "clave" in r["error"]
     assert json.loads(browser.reset())["ok"]
+
+
+def test_structured_entry_points(gm, monkeypatch):
+    monkeypatch.setattr(browser, "_toolbox", browser.Toolbox(gm))
+    sp = json.loads(browser.species("pp-championship"))
+    assert sp["ok"] and len(sp["result"]) > 500
+    ids = [x[0] for x in sp["result"]]
+    assert "mimikyu" not in ids                     # excluido de esa copa según PvPoke
+    ranks = [x[2] for x in sp["result"]]
+    assert ranks == sorted(ranks)
+    r = json.loads(browser.run_tool("simulate_battle", json.dumps({"pokemon_a": "medicham", "pokemon_b": "azumarill",
+                                                                     "format": "gbl-great", "shields_a": 1, "shields_b": 0})))
+    assert r["ok"] and "Escudos 1-0" in r["result"]["reply"]
+    assert not json.loads(browser.run_tool("build_team", "{malo"))["ok"]
+    assert json.loads(browser.formats())["ok"]
