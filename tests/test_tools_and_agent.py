@@ -106,9 +106,64 @@ def test_web_commands_mode(gm, monkeypatch):
 
     from pogo_coach import web
     monkeypatch.setattr(web, "_toolbox", Toolbox(gm))
-    monkeypatch.setattr(web.config, "gemini_api_key", lambda: None)
+    monkeypatch.setattr(web.config, "llm_api_key", lambda *a: None)
     c = TestClient(web.app)
     assert c.get("/").status_code == 200
     r = c.post("/api/chat", json={"message": "/top gbl-ultra 3"})
     assert r.status_code == 200 and r.json()["mode"] == "commands"
     assert "Ranking PvPoke" in r.json()["reply"]
+
+
+def test_openai_compatible_agent_loop(tb, monkeypatch):
+    """Groq/OpenRouter: tool_calls -> mensaje 'tool' con el resultado resumido en texto -> respuesta."""
+    sent = []
+
+    def fake_post(url, payload, headers=None, timeout=None):
+        sent.append((url, payload, headers))
+        msgs = payload["messages"]
+        if msgs[-1]["role"] == "user":
+            return _FakeResp({"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "analyze_team", "arguments": json.dumps(
+                     {"team": ["Medicham", "Azumarill", "Registeel"], "format": "gbl-great", "meta_size": 10})}}]}}]})
+        assert msgs[-1]["role"] == "tool" and msgs[-1]["tool_call_id"] == "c1"
+        assert "Cobertura" in msgs[-1]["content"]          # texto resumido, no JSON
+        assert msgs[0]["role"] == "system"
+        return _FakeResp({"choices": [{"message": {"role": "assistant", "content": "<think>x</think>Buen equipo."}}]})
+
+    monkeypatch.setattr(agent_mod.net, "post_json", fake_post)
+    ag = agent_mod.make_agent("groq", tb, "m", "k")
+    turn = ag.ask("analiza Medicham, Azumarill, Registeel")
+    assert turn.reply == "Buen equipo."
+    assert turn.tool_calls[0]["name"] == "analyze_team" and turn.tool_calls[0]["error"] is None
+    assert sent[0][0] == "https://api.groq.com/openai/v1/chat/completions"
+    assert sent[0][2]["Authorization"] == "Bearer k"
+    assert sent[0][1]["tools"][0]["type"] == "function"
+
+
+def test_openai_compatible_bad_arguments_reported(tb, monkeypatch):
+    calls = []
+
+    def fake_post(url, payload, headers=None, timeout=None):
+        calls.append(payload)
+        if len(calls) == 1:
+            return _FakeResp({"choices": [{"message": {"role": "assistant", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "top_rankings", "arguments": "{malo"}}]}}]})
+        assert "JSON mal formado" in payload["messages"][-1]["content"]
+        return _FakeResp({"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+    monkeypatch.setattr(agent_mod.net, "post_json", fake_post)
+    turn = agent_mod.make_agent("openrouter", tb, None, "k").ask("top")
+    assert turn.reply == "ok" and turn.tool_calls[0]["error"]
+
+
+def test_openrouter_model_list_filters_free_tool_models(monkeypatch):
+    payload = {"data": [
+        {"id": "a/model:free", "supported_parameters": ["tools", "temperature"]},
+        {"id": "b/model:free", "supported_parameters": ["temperature"]},
+        {"id": "c/paid", "supported_parameters": ["tools"]},
+        {"id": "openrouter/free", "supported_parameters": ["tools"]},
+    ]}
+    monkeypatch.setattr(agent_mod.net, "get", lambda *a, **k: _FakeResp(payload))
+    names = [m["name"] for m in agent_mod.list_models("k", "openrouter")]
+    assert names == ["a/model:free", "openrouter/free"]

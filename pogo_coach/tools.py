@@ -24,6 +24,7 @@ class ToolError(ValueError):
 class Toolbox:
     def __init__(self, gm: GameMaster | None = None):
         self._gm = gm
+        self.notes: list[str] = []  # interpretaciones hechas durante la última llamada
 
     @property
     def gm(self) -> GameMaster:
@@ -35,9 +36,23 @@ class Toolbox:
     def _fmt(self, key: str | None) -> Format:
         return resolve_format(self.gm, key or "gbl-great")
 
-    def _species(self, name: str):
+    def _species(self, name: str, fmt: Format | None = None):
         sp = self.gm.find_species(name)
         if sp is None:
+            forms = self.gm.forms_of(name)
+            if forms:
+                # Nombre base con varias formas: se elige la mejor rankeada en el formato y se avisa
+                order = {}
+                if fmt is not None:
+                    try:
+                        order = {r["speciesId"]: i for i, r in enumerate(get_meta(self.gm, fmt).rows)}
+                    except data.DataError:
+                        order = {}
+                forms.sort(key=lambda f: order.get(f.species_id, 10**6))
+                chosen = forms[0]
+                self.notes.append(f"'{name}' tiene varias formas ({', '.join(f.species_id for f in forms)}); "
+                                  f"usé {chosen.species_id}.")
+                return chosen
             sug = self.gm.suggest_species(name)
             raise ToolError(f"No encontré '{name}'. ¿Quizás: {', '.join(sug) or 'sin sugerencias'}? "
                             "Use el nombre en inglés o el speciesId (p. ej. 'stunfisk_galarian').")
@@ -46,7 +61,7 @@ class Toolbox:
     def _build(self, fmt: Format, spec: dict[str, Any] | str) -> Build:
         if isinstance(spec, str):
             spec = {"name": spec}
-        sp = self._species(spec["name"])
+        sp = self._species(spec["name"], fmt)
         fast = spec.get("fast_move")
         charged = spec.get("charged_moves")
         if fast:
@@ -84,7 +99,7 @@ class Toolbox:
 
     def pokemon_info(self, name: str, format: str | None = None) -> dict[str, Any]:
         fmt = self._fmt(format)
-        sp = self._species(name)
+        sp = self._species(name, fmt)
         meta = get_meta(self.gm, fmt)
         r = meta.by_id.get(sp.species_id)
         b = meta.build_for(sp)
@@ -206,8 +221,12 @@ class Toolbox:
         fn = self.registry().get(name)
         if fn is None:
             return {"error": f"Herramienta desconocida: {name}"}
+        self.notes = []
         try:
-            return fn(**(args or {}))
+            result = fn(**(args or {}))
+            if self.notes:
+                result["interpretations"] = list(self.notes)
+            return result
         except (ToolError, ValueError, data.DataError) as exc:
             return {"error": str(exc)}
         except TypeError as exc:

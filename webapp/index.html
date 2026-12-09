@@ -46,21 +46,33 @@
   <form method="dialog" class="sheet">
     <h2>Ajustes</h2>
 
-    <label for="key">Clave de Gemini (Google AI Studio)</label>
+    <label for="provider">Inteligencia artificial</label>
     <div class="row">
-      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
-      <button id="toggle-key" type="button" class="ghost">Ver</button>
+      <select id="provider">
+        <option value="none">Sin IA (gratis, sin cuenta)</option>
+        <option value="groq">Groq (gratis con cuenta)</option>
+        <option value="openrouter">OpenRouter (modelos gratis con cuenta)</option>
+        <option value="gemini">Google Gemini</option>
+      </select>
     </div>
-    <p class="hint">Se guarda solo en este teléfono (almacenamiento del navegador, sin cifrar) y se envía únicamente a
-      generativelanguage.googleapis.com. Sin clave funciona el modo de comandos (<code>/ayuda</code>).
-      Obtenla en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+    <p id="provider-hint" class="hint"></p>
 
-    <label for="model">Modelo</label>
-    <div class="row">
-      <select id="model"></select>
-      <button id="load-models" type="button" class="ghost">Cargar</button>
+    <div id="ai-fields">
+      <label for="key">Clave de la API</label>
+      <div class="row">
+        <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="pega aquí tu clave">
+        <button id="toggle-key" type="button" class="ghost">Ver</button>
+      </div>
+      <p class="hint">Se guarda solo en este teléfono (almacenamiento del navegador, sin cifrar) y se envía únicamente
+        al proveedor elegido.</p>
+
+      <label for="model">Modelo</label>
+      <div class="row">
+        <select id="model"></select>
+        <button id="load-models" type="button" class="ghost">Cargar</button>
+      </div>
+      <p id="models-msg" class="hint"></p>
     </div>
-    <p id="models-msg" class="hint"></p>
 
     <h3>Datos</h3>
     <p id="data-info" class="hint">—</p>

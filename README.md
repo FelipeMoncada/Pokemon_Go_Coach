@@ -69,6 +69,19 @@ Sin `GEMINI_API_KEY` el chat y la web pasan al **modo de comandos** (`/ayuda`). 
 `Nombre:RAPIDO/CARGADO1/CARGADO2`, con ids en inglés. En el modo de comandos los nombres de especie aceptan
 alias en español ("oscuro", "de Galar"), pero los ataques deben ir en inglés. Con IA, el modelo traduce.
 
+**Modo gratis (sin IA).** Sin ninguna clave, el coach entiende preguntas en español con reglas explícitas
+(`pogo_coach/nlu.py`): reconoce Pokémon (nombres exactos; alias «oscuro», «de Galar»; erratas solo en listas
+con comas), formato, intención (ranking, ficha, combate, counters, análisis, sugerencia, qué 3 llevar) y
+escudos. Siempre muestra qué entendió y no responde con datos parciales si no reconoce un nombre.
+
+**Proveedores de IA** (opcionales, para explicaciones libres): `gemini`, `groq` y `openrouter`, estos dos por API
+compatible con OpenAI. Groq tiene plan gratuito sin tarjeta; OpenRouter ofrece modelos «:free» con un límite
+diario bajo si la cuenta no tiene saldo. Los límites y catálogos cambian: «Cargar» en Ajustes lista los
+modelos vigentes (en OpenRouter solo los gratuitos con soporte de herramientas). En CLI/servidor:
+`LLM_PROVIDER=groq GROQ_API_KEY=… python -m pogo_coach chat` (o `OPENROUTER_API_KEY`, `LLM_MODEL`).
+Los modelos por defecto (`openai/gpt-oss-20b` en Groq, `openrouter/free`) no están verificados con una
+clave real. Los modelos pequeños gratuitos pueden usar mal las herramientas; el modo gratis es determinista.
+
 Ejemplos de preguntas al chat:
 - "Tengo Medicham y Azumarill para Super Ball, ¿qué tercero me conviene?"
 - "¿Qué gana mi Registeel con 1 escudo contra Clefable?"

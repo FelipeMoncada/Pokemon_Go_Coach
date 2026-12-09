@@ -9,14 +9,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import config
-from .agent import CoachAgent, LLMError
+from .agent import LLMError, make_agent
 from .commands import run_command
 from .tools import Toolbox
 
 config.load_dotenv()
 app = FastAPI(title="Pokémon GO PvP Coach")
 _toolbox = Toolbox()
-_sessions: dict[str, CoachAgent] = {}
+_sessions: dict = {}
 _STATIC = Path(__file__).parent / "static"
 
 
@@ -32,7 +32,8 @@ def index():
 
 @app.get("/api/status")
 def status():
-    return {"ai": bool(config.gemini_api_key()), "model": config.GEMINI_MODEL, **_toolbox.data_status()}
+    return {"ai": bool(config.llm_api_key()), "provider": config.llm_provider(), "model": config.llm_model(),
+            **_toolbox.data_status()}
 
 
 @app.post("/api/chat")
@@ -41,14 +42,14 @@ def chat(body: ChatIn):
     msg = body.message.strip()
     if not msg:
         raise HTTPException(400, "Mensaje vacío")
-    if msg.startswith("/") or not config.gemini_api_key():
-        return {"session_id": sid, "reply": run_command(_toolbox, msg if msg.startswith("/") else "/ayuda"),
+    if msg.startswith("/") or not config.llm_api_key():
+        return {"session_id": sid, "reply": run_command(_toolbox, msg),
                 "mode": "commands", "tool_calls": []}
     agent = _sessions.get(sid)
     if agent is None:
         if len(_sessions) > 200:
             _sessions.pop(next(iter(_sessions)))
-        agent = _sessions[sid] = CoachAgent(_toolbox)
+        agent = _sessions[sid] = make_agent(config.llm_provider(), _toolbox, config.llm_model(), config.llm_api_key())
     try:
         turn = agent.ask(msg)
     except LLMError as exc:

@@ -14,9 +14,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "webapp"
 PKG = ROOT / "pogo_coach"
-# Módulos que se ejecutan en el navegador (sin CLI, FastAPI ni archivos estáticos de escritorio)
-MODULES = ["__init__", "config", "net", "data", "gamemaster", "battle", "analysis", "tools", "agent",
-           "commands", "browser"]
+# Todos los módulos del paquete salvo los de escritorio (CLI y servidor FastAPI)
+EXCLUDE = {"cli", "web", "__main__"}
+MODULES = sorted(f.stem for f in PKG.glob("*.py") if f.stem not in EXCLUDE)
 
 
 def build_zip() -> bytes:

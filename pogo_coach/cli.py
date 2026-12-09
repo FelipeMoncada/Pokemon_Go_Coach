@@ -10,14 +10,19 @@ from .commands import HELP, run_command
 
 
 def _chat(args) -> int:
-    from .agent import CoachAgent, LLMError
+    from .agent import PROVIDERS, LLMError, make_agent
     from .tools import Toolbox
 
     tb = Toolbox()
-    agent = CoachAgent(tb, model=args.model)
+    provider = args.provider or config.llm_provider()
+    if provider not in PROVIDERS:
+        print(f"Proveedor desconocido: {provider}. Opciones: {', '.join(PROVIDERS)}")
+        return 2
+    agent = make_agent(provider, tb, args.model or config.llm_model(provider), config.llm_api_key(provider))
     use_ai = bool(agent.api_key) and not args.no_ai
-    print(f"Coach PvP de Pokémon GO — {'IA: ' + agent.model if use_ai else 'modo comandos (sin IA)'}")
-    print("Escriba /ayuda para los comandos, /reiniciar para borrar la conversación, /salir para terminar.\n")
+    print(f"Coach PvP de Pokémon GO — {f'IA: {provider} / {agent.model}' if use_ai else 'modo gratis sin IA'}")
+    print("Pregunte en español (p. ej. «analiza mi equipo: Medicham, Azumarill, Registeel»); /ayuda para los comandos,"
+          " /reiniciar para borrar la conversación, /salir para terminar.\n")
     while True:
         try:
             line = input("tú> ").strip()
@@ -33,7 +38,7 @@ def _chat(args) -> int:
             print("(conversación reiniciada)")
             continue
         if line.startswith("/") or not use_ai:
-            print(run_command(tb, line if line.startswith("/") else "/ayuda"))
+            print(run_command(tb, line))
             continue
         try:
             turn = agent.ask(line)
@@ -51,13 +56,15 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="pogo_coach", description="Coach PvP de Pokémon GO (GBL y Play! Pokémon)")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("chat", help="chat interactivo (IA si hay GEMINI_API_KEY)")
+    s.add_argument("--provider", default=None, help="gemini, groq u openrouter (por defecto LLM_PROVIDER o gemini)")
     s.add_argument("--model", default=None)
     s.add_argument("--no-ai", action="store_true")
     s.add_argument("-v", "--verbose", action="store_true", help="mostrar llamadas a herramientas")
     s = sub.add_parser("update", help="descargar datos actuales de PvPoke")
     s.add_argument("--cup", action="append", help="copa:pc adicional (repetible)")
     sub.add_parser("status", help="estado de los datos")
-    sub.add_parser("models", help="modelos de Gemini disponibles con su clave")
+    s = sub.add_parser("models", help="modelos disponibles con su clave")
+    s.add_argument("--provider", default=None)
     s = sub.add_parser("serve", help="interfaz web de chat")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
@@ -79,7 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "models":
         from .agent import LLMError, list_models
         try:
-            for m in list_models():
+            prov = args.provider or config.llm_provider()
+            for m in list_models(config.llm_api_key(prov), prov):
                 print(f"{m['name']:<45} {m['displayName'] or ''}")
         except LLMError as exc:
             print(exc, file=sys.stderr)

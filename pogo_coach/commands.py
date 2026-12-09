@@ -11,7 +11,7 @@ from typing import Any
 
 from .tools import Toolbox
 
-HELP = """Comandos (sin IA):
+HELP = """Comandos exactos (opcionales: también puedes escribir preguntas normales, p. ej. «analiza mi equipo: Medicham, Azumarill, Registeel»):
   /formatos                               formatos disponibles
   /estado                                 fecha y origen de los datos
   /top [formato] [n] [rol]                ranking PvPoke (rol: overall, leads, closers, switches, chargers, attackers, consistency)
@@ -50,7 +50,7 @@ def _pct(x: float) -> str:
 def render(tool: str, r: dict[str, Any]) -> str:
     if "error" in r:
         return f"Error: {r['error']}"
-    L: list[str] = []
+    L: list[str] = [f"Nota: {n}" for n in r.get("interpretations", [])]
     if tool == "top_rankings":
         L.append(f"Ranking PvPoke — {r['format']} / {r['category']} (gamemaster {r['gamemaster']})")
         for x in r["rankings"]:
@@ -143,7 +143,8 @@ def _split_trailing_format(text: str) -> tuple[str, str | None]:
 def run_command(tb: Toolbox, line: str) -> str:
     line = line.strip()
     if not line.startswith("/"):
-        return HELP
+        from .nlu import answer  # texto libre: intérprete sin IA
+        return answer(tb, line)
     cmd, _, rest = line[1:].partition(" ")
     rest = rest.strip()
     cmd = cmd.lower()

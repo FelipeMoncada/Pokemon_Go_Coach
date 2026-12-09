@@ -1,12 +1,31 @@
-"""Agente conversacional: Gemini (API REST, function calling) + herramientas deterministas."""
+"""Agentes conversacionales con herramientas deterministas (function calling).
+
+Proveedores:
+* ``gemini``: API REST de Google (generateContent).
+* ``groq`` y ``openrouter``: API compatible con OpenAI (chat/completions con ``tools``); ambos
+  tienen planes gratuitos con límites. A estos se les envía el resultado de cada herramienta ya
+  resumido en texto (``commands.render``) para gastar menos tokens, porque sus límites gratuitos
+  de tokens por minuto son bajos.
+"""
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import re
+
 from . import config, net
 from .tools import Toolbox, gemini_function_declarations
+
+PROVIDERS: dict[str, dict[str, str]] = {
+    "gemini": {"label": "Google Gemini", "default_model": "gemini-flash-latest"},
+    # Modelos por defecto orientativos: los catálogos cambian; usar list_models para ver los vigentes.
+    "groq": {"label": "Groq (gratis con cuenta)", "base": "https://api.groq.com/openai/v1",
+             "default_model": "openai/gpt-oss-20b"},
+    "openrouter": {"label": "OpenRouter (modelos :free)", "base": "https://openrouter.ai/api/v1",
+                   "default_model": "openrouter/free"},
+}
 
 SYSTEM_PROMPT = """Eres un entrenador (coach) de combate PvP de Pokémon GO. Respondes en español, con precisión y sin complacencia.
 
@@ -44,7 +63,9 @@ def _post(model: str, body: dict[str, Any], key: str) -> dict[str, Any]:
     return r.json()
 
 
-def list_models(key: str | None = None) -> list[dict[str, Any]]:
+def list_models(key: str | None = None, provider: str = "gemini") -> list[dict[str, Any]]:
+    if provider != "gemini":
+        return _list_models_openai(provider, key)
     key = key or config.gemini_api_key()
     if not key:
         raise LLMError("Falta GEMINI_API_KEY.")
@@ -128,3 +149,132 @@ class CoachAgent:
                 responses.append(part)
             self.history.append({"role": "user", "parts": responses})
         raise LLMError("Demasiadas rondas de herramientas sin respuesta final.")
+
+
+# --- Proveedores compatibles con OpenAI (Groq, OpenRouter) ------------------------
+
+def _openai_error(provider: str, r: net.Response) -> LLMError:
+    try:
+        j = r.json()
+        msg = (j.get("error") or {}).get("message") or r.text
+    except ValueError:
+        msg = r.text
+    return LLMError(f"{PROVIDERS[provider]['label']} respondió {r.status_code}: {str(msg)[:500]}")
+
+
+def _openai_headers(provider: str, key: str) -> dict[str, str]:
+    h = {"Authorization": f"Bearer {key}"}
+    if provider == "openrouter":
+        h["X-Title"] = "Coach PvP Pokemon GO"
+    return h
+
+
+def _list_models_openai(provider: str, key: str | None) -> list[dict[str, Any]]:
+    if provider not in PROVIDERS or provider == "gemini":
+        raise LLMError(f"Proveedor desconocido: {provider}")
+    if not key:
+        raise LLMError("Falta la clave del proveedor.")
+    try:
+        r = net.get(f"{PROVIDERS[provider]['base']}/models", headers=_openai_headers(provider, key), timeout=60)
+    except net.NetError as exc:
+        raise LLMError(str(exc)) from exc
+    if r.status_code != 200:
+        raise _openai_error(provider, r)
+    out = []
+    for m in r.json().get("data", []):
+        mid = m.get("id", "")
+        if provider == "openrouter":
+            # solo modelos gratuitos que aceptan herramientas
+            free = mid.endswith(":free") or mid == "openrouter/free"
+            if not free or "tools" not in (m.get("supported_parameters") or ["tools"]):
+                continue
+        elif provider == "groq" and any(x in mid for x in ("whisper", "tts", "guard", "playai")):
+            continue
+        out.append({"name": mid, "displayName": m.get("name") or mid})
+    return sorted(out, key=lambda x: x["name"])
+
+
+_THINK = re.compile(r"<think>.*?</think>", re.S)
+
+
+class OpenAICompatAgent:
+    """Mismo bucle de herramientas que CoachAgent, con el formato chat/completions de OpenAI."""
+
+    def __init__(self, toolbox: Toolbox | None, provider: str, model: str | None, api_key: str | None,
+                 max_tool_rounds: int = 6):
+        if provider not in PROVIDERS or provider == "gemini":
+            raise LLMError(f"Proveedor desconocido: {provider}")
+        self.toolbox = toolbox or Toolbox()
+        self.provider = provider
+        self.model = model or PROVIDERS[provider]["default_model"]
+        self.api_key = api_key
+        self.max_tool_rounds = max_tool_rounds
+        self.history: list[dict[str, Any]] = []
+
+    def reset(self) -> None:
+        self.history.clear()
+
+    def _tools(self) -> list[dict[str, Any]]:
+        return [{"type": "function", "function": d} for d in gemini_function_declarations()]
+
+    def ask(self, message: str) -> ChatTurn:
+        if not self.api_key:
+            raise LLMError("Falta la clave del proveedor (Ajustes).")
+        checkpoint = len(self.history)
+        try:
+            return self._ask(message)
+        except Exception:
+            del self.history[checkpoint:]
+            raise
+
+    def _ask(self, message: str) -> ChatTurn:
+        from .commands import render  # import diferido: commands importa tools
+
+        self.history.append({"role": "user", "content": message})
+        calls_log: list[dict[str, Any]] = []
+        url = f"{PROVIDERS[self.provider]['base']}/chat/completions"
+        for _ in range(self.max_tool_rounds + 1):
+            body = {"model": self.model, "temperature": 0.3, "tools": self._tools(), "tool_choice": "auto",
+                    "messages": [{"role": "system", "content": SYSTEM_PROMPT}] + self.history}
+            try:
+                r = net.post_json(url, body, headers=_openai_headers(self.provider, self.api_key), timeout=120)
+            except net.NetError as exc:
+                raise LLMError(str(exc)) from exc
+            if r.status_code != 200:
+                raise _openai_error(self.provider, r)
+            j = r.json()
+            if j.get("error"):
+                raise LLMError(f"{PROVIDERS[self.provider]['label']}: {j['error'].get('message', j['error'])}")
+            choices = j.get("choices") or []
+            if not choices:
+                raise LLMError("Respuesta vacía del proveedor.")
+            msg = choices[0].get("message") or {}
+            calls = msg.get("tool_calls") or []
+            entry: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or ""}
+            if calls:
+                entry["tool_calls"] = calls
+            self.history.append(entry)
+            if not calls:
+                text = _THINK.sub("", msg.get("content") or "").strip()
+                return ChatTurn(reply=text, tool_calls=calls_log)
+            for c in calls:
+                fn = c.get("function") or {}
+                name = fn.get("name", "")
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except ValueError:
+                    args = None
+                if not isinstance(args, dict):
+                    result = {"error": "Argumentos no válidos (JSON mal formado)."}
+                    args = {}
+                else:
+                    result = self.toolbox.call(name, args)
+                calls_log.append({"name": name, "args": args, "error": result.get("error")})
+                self.history.append({"role": "tool", "tool_call_id": c.get("id", ""), "content": render(name, result)})
+        raise LLMError("Demasiadas rondas de herramientas sin respuesta final.")
+
+
+def make_agent(provider: str, toolbox: Toolbox | None, model: str | None, api_key: str | None):
+    if provider == "gemini":
+        return CoachAgent(toolbox, model=model, api_key=api_key)
+    return OpenAICompatAgent(toolbox, provider, model, api_key)

@@ -23,6 +23,23 @@ def gemini_api_key() -> str | None:
     return os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
 
 
+def llm_provider() -> str:
+    """Proveedor de IA para CLI/servidor: gemini, groq u openrouter (variable LLM_PROVIDER)."""
+    return os.environ.get("LLM_PROVIDER", "gemini").strip().lower()
+
+
+def llm_api_key(provider: str | None = None) -> str | None:
+    provider = provider or llm_provider()
+    if provider == "gemini":
+        return gemini_api_key()
+    return os.environ.get(f"{provider.upper()}_API_KEY")
+
+
+def llm_model(provider: str | None = None) -> str | None:
+    provider = provider or llm_provider()
+    return GEMINI_MODEL if provider == "gemini" else os.environ.get("LLM_MODEL") or None
+
+
 def load_dotenv(path: Path | None = None) -> None:
     """Carga un archivo .env simple (CLAVE=valor) sin sobrescribir variables ya definidas."""
     path = path or PROJECT_ROOT / ".env"

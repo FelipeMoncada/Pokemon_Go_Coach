@@ -11,12 +11,13 @@ import time
 from typing import Any
 
 from . import config, data
-from .agent import CoachAgent, LLMError, list_models
+from .agent import PROVIDERS, LLMError, list_models, make_agent
 from .commands import run_command
 from .tools import Toolbox
 
 _toolbox: Toolbox | None = None
-_agent: CoachAgent | None = None
+_agent = None
+_agent_provider: str | None = None
 
 
 def _ok(result: Any) -> str:
@@ -55,14 +56,18 @@ def command(line: str) -> str:
     return _ok({"reply": out, "seconds": round(time.time() - t0, 2)})
 
 
-def chat(message: str, api_key: str, model: str) -> str:
-    global _agent
+def chat(message: str, api_key: str, model: str, provider: str = "gemini") -> str:
+    global _agent, _agent_provider
     if not api_key:
-        return _err("Falta la clave de Gemini (Ajustes).")
-    if _agent is None:
-        _agent = CoachAgent(_tb(), model=model or config.GEMINI_MODEL, api_key=api_key)
+        return _err("Falta la clave del proveedor de IA (Ajustes).")
+    try:
+        if _agent is None or _agent_provider != provider:
+            _agent = make_agent(provider, _tb(), model or None, api_key)
+            _agent_provider = provider
+    except LLMError as exc:
+        return _err(str(exc))
     _agent.api_key = api_key
-    _agent.model = model or config.GEMINI_MODEL
+    _agent.model = model or PROVIDERS[provider]["default_model"]
     t0 = time.time()
     try:
         turn = _agent.ask(message)
@@ -77,9 +82,9 @@ def reset() -> str:
     return _ok(True)
 
 
-def models(api_key: str) -> str:
+def models(api_key: str, provider: str = "gemini") -> str:
     try:
-        return _ok(list_models(api_key))
+        return _ok(list_models(api_key, provider))
     except LLMError as exc:
         return _err(str(exc))
 

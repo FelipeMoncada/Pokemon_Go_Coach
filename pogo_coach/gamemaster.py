@@ -250,8 +250,13 @@ class GameMaster:
         "alola": "alolan", "hisui": "hisuian", "paldea": "paldean", "megaevolucion": "mega",
     }
 
-    def find_species(self, query: str) -> Species | None:
-        """Resuelve un nombre o id (tolerante a mayúsculas, acentos y alias en español)."""
+    def find_species(self, query: str, fuzzy: bool = True) -> Species | None:
+        """Resuelve un nombre o id (tolerante a mayúsculas, acentos y alias en español).
+
+        Con ``fuzzy=False`` solo acepta coincidencias exactas (tras normalizar y reordenar
+        modificadores como "oscuro" o "de Galar"); lo usa el intérprete de texto libre para
+        no confundir palabras comunes con Pokémon.
+        """
         q = query.strip()
         if q in self.species:
             return self.species[q]
@@ -268,8 +273,19 @@ class GameMaster:
             cand = "".join(base) + "".join(sorted(modifiers, key=lambda m: order[m]))
             if cand in self._species_index:
                 return self.species[self._species_index[cand]]
+        if not fuzzy:
+            return None
         close = difflib.get_close_matches(n, self._species_index.keys(), n=1, cutoff=0.85)
         return self.species[self._species_index[close[0]]] if close else None
+
+    def forms_of(self, query: str) -> list[Species]:
+        """Formas cuyo id empieza por el nombre dado (p. ej. 'Giratina' -> altered, origin),
+        sin variantes oscuras ni mega. Sirve cuando el nombre base no existe como especie."""
+        n = _norm(query)
+        if not n:
+            return []
+        return [sp for sid, sp in self.species.items()
+                if _norm(sid.split("_")[0]) == n and "_" in sid and not sp.is_shadow and not sp.is_mega]
 
     def suggest_species(self, query: str, n: int = 5) -> list[str]:
         close = difflib.get_close_matches(_norm(query), self._species_index.keys(), n=n * 3, cutoff=0.5)

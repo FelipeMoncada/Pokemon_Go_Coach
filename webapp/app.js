@@ -1,8 +1,26 @@
 "use strict";
 /* Hilo principal: interfaz de chat, ajustes y comunicación con el worker de Python. */
 
-const DEFAULT_MODEL = "gemini-flash-latest";
-const LS = { key: "pogo.geminiKey", model: "pogo.geminiModel", models: "pogo.modelList" };
+const PROVIDERS = {
+  none: { hint: "Respondo preguntas en español con reglas y los datos de PvPoke, sin IA ni cuentas. Para explicaciones más libres, elige un proveedor." },
+  groq: { model: "openai/gpt-oss-20b", keyUrl: "https://console.groq.com/keys",
+          hint: "Plan gratuito sin tarjeta, con límites por minuto y por día. Crea la clave en console.groq.com/keys." },
+  openrouter: { model: "openrouter/free", keyUrl: "https://openrouter.ai/keys",
+          hint: "Modelos «:free» sin costo (límite diario bajo en cuentas sin saldo). Crea la clave en openrouter.ai/keys." },
+  gemini: { model: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey",
+          hint: "Plan gratuito de Google AI Studio (sin saldo, con límites). Crea la clave en aistudio.google.com/apikey." },
+};
+const LS = {
+  provider: "pogo.provider",
+  key: (p) => "pogo.key." + p, model: (p) => "pogo.model." + p, models: (p) => "pogo.models." + p,
+};
+// migración desde la versión que solo admitía Gemini
+if (localStorage.getItem("pogo.geminiKey")) {
+  localStorage.setItem(LS.key("gemini"), localStorage.getItem("pogo.geminiKey"));
+  if (localStorage.getItem("pogo.geminiModel")) localStorage.setItem(LS.model("gemini"), localStorage.getItem("pogo.geminiModel"));
+  if (!localStorage.getItem(LS.provider)) localStorage.setItem(LS.provider, "gemini");
+  ["pogo.geminiKey", "pogo.geminiModel", "pogo.modelList"].forEach((k) => localStorage.removeItem(k));
+}
 
 const $ = (id) => document.getElementById(id);
 const log = $("log"), input = $("input"), sendBtn = $("send"), statusEl = $("status");
@@ -33,9 +51,10 @@ function rpc(fn, ...args) {
 }
 
 // ---------- ajustes ----------
-const getKey = () => localStorage.getItem(LS.key) || "";
-const getModel = () => localStorage.getItem(LS.model) || DEFAULT_MODEL;
-const hasAI = () => getKey().length > 0;
+const getProvider = () => localStorage.getItem(LS.provider) || "none";
+const getKey = (p = getProvider()) => (p === "none" ? "" : localStorage.getItem(LS.key(p)) || "");
+const getModel = (p = getProvider()) => localStorage.getItem(LS.model(p)) || (PROVIDERS[p] && PROVIDERS[p].model) || "";
+const hasAI = () => getProvider() !== "none" && getKey().length > 0;
 
 function setStatus(text, warn = false) {
   statusEl.textContent = text;
@@ -43,8 +62,8 @@ function setStatus(text, warn = false) {
 }
 
 function readyStatus(info) {
-  const mode = hasAI() ? "IA: " + getModel() : "Sin IA (comandos)";
-  setStatus(`${mode} · datos ${info && info.gamemaster ? info.gamemaster.slice(0, 10) : "?"}`, !hasAI());
+  const mode = hasAI() ? `IA: ${getModel()}` : "Modo gratis";
+  setStatus(`${mode} · datos ${info && info.gamemaster ? info.gamemaster.slice(0, 10) : "?"}`);
 }
 let lastInfo = null;
 
@@ -140,12 +159,11 @@ async function send(text) {
   const typing = addTyping();
   try {
     if (text.startsWith("/") || !hasAI()) {
-      const r = await rpc("command", text.startsWith("/") ? text : "/ayuda");
+      const r = await rpc("command", text);
       typing.remove();
-      if (!text.startsWith("/")) addMsg("note", "Sin clave de Gemini solo hay modo de comandos. Añádela en Ajustes (⚙).");
       addMsg("cmd", r.reply, `${r.seconds} s`);
     } else {
-      const r = await rpc("chat", text, getKey(), getModel());
+      const r = await rpc("chat", text, getKey(), getModel(), getProvider());
       typing.remove();
       const tools = (r.toolCalls || []).map((c) => c.name + (c.error ? " (error)" : "")).join(", ");
       addMsg("ai", r.reply || "(respuesta vacía)", `${r.seconds} s` + (tools ? ` · herramientas: ${tools}` : ""));
@@ -160,10 +178,11 @@ async function send(text) {
 }
 
 function humanError(msg) {
-  if (/429|RESOURCE_EXHAUSTED|quota/i.test(msg)) return "Gemini: límite de peticiones alcanzado (plan gratuito). Espera un minuto o cambia de modelo.\n\n" + msg;
-  if (/API key not valid|API_KEY_INVALID|403|401/i.test(msg)) return "Gemini rechazó la clave. Revísala en Ajustes.\n\n" + msg;
-  if (/404|not found/i.test(msg) && /models\//i.test(msg)) return "El modelo no existe para tu clave. Pulsa «Cargar» en Ajustes y elige otro.\n\n" + msg;
-  if (/red|network|sin respuesta/i.test(msg)) return "Sin conexión. Los comandos funcionan sin red si los datos ya están guardados.\n\n" + msg;
+  if (/402|Payment Required|insufficient|credits/i.test(msg)) return "El proveedor de IA pide saldo para esta clave o modelo. Elige un modelo gratuito (en OpenRouter, los terminados en «:free») o usa el modo gratis (Ajustes → Sin IA).\n\n" + msg;
+  if (/429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) return "Límite de peticiones del plan gratuito alcanzado. Espera un minuto, cambia de modelo o usa el modo gratis (Ajustes → Sin IA).\n\n" + msg;
+  if (/API key not valid|API_KEY_INVALID|Invalid API Key|401|403|Unauthorized/i.test(msg)) return "El proveedor rechazó la clave. Revísala en Ajustes.\n\n" + msg;
+  if (/404|not found|does not exist|model_not_found/i.test(msg)) return "Ese modelo no está disponible para tu clave. Pulsa «Cargar» en Ajustes y elige otro.\n\n" + msg;
+  if (/red|network|sin respuesta/i.test(msg)) return "Sin conexión. El modo gratis funciona sin red si los datos ya están guardados.\n\n" + msg;
   return msg;
 }
 
@@ -193,19 +212,19 @@ const CHIPS_AI = [
   ["Play! Pokémon: qué 3 llevar", "Torneo Play! Pokémon. Mi equipo: … Equipo del rival: … ¿Qué 3 llevo?"],
   ["Counters", "¿Cuáles son los mejores counters de "],
 ];
-const CHIPS_CMD = [
-  ["Top Super Ball", "/top gbl-great 10"],
-  ["Analizar equipo", "/equipo gbl-great Medicham, Azumarill, Registeel"],
-  ["Sugerir", "/sugerir gbl-great Medicham, Azumarill"],
-  ["Combate", "/sim Medicham vs Azumarill"],
-  ["Qué 3 llevar", "/preview pp-championship A, B, C, D, E, F | G, H, I, J, K, L"],
-  ["Formatos", "/formatos"],
-  ["Ayuda", "/ayuda"],
+const CHIPS_FREE = [
+  ["Top Super Ball", "top 10 de Liga Super Ball"],
+  ["Analizar equipo", "analiza mi equipo: Medicham, Azumarill, Registeel"],
+  ["Completar equipo", "tengo Medicham y Azumarill, ¿qué tercero me conviene?"],
+  ["Combate", "¿quién gana Medicham vs Azumarill con 1 escudo?"],
+  ["Counters", "counters de Clefable en Super Ball"],
+  ["Qué 3 llevar", "qué 3 llevo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire | rival: Melmetal, Clefable, Cramorant, Florges, Corsola Galarian, Swampert"],
+  ["Ejemplos", "¿qué puedes hacer?"],
 ];
 function renderChips() {
   const box = $("chips");
   box.innerHTML = "";
-  for (const [label, text] of hasAI() ? CHIPS_AI : CHIPS_CMD) {
+  for (const [label, text] of hasAI() ? CHIPS_AI : CHIPS_FREE) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "chip";
@@ -217,11 +236,11 @@ function renderChips() {
 }
 
 // ---------- diálogo de ajustes ----------
-const dlg = $("settings"), keyInput = $("key"), modelSel = $("model");
+const dlg = $("settings"), keyInput = $("key"), modelSel = $("model"), provSel = $("provider");
 
-function fillModels(list) {
-  const current = getModel();
-  const names = Array.from(new Set([current, DEFAULT_MODEL, ...(list || [])]));
+function fillModels(p, list) {
+  const current = getModel(p);
+  const names = Array.from(new Set([current, ...(list || [])].filter(Boolean)));
   modelSel.innerHTML = "";
   for (const n of names) {
     const o = document.createElement("option");
@@ -230,13 +249,21 @@ function fillModels(list) {
   }
   modelSel.value = current;
 }
-
-$("btn-settings").onclick = async () => {
-  keyInput.value = getKey();
+function showProvider(p) {
+  $("provider-hint").textContent = PROVIDERS[p].hint;
+  $("ai-fields").hidden = p === "none";
+  if (p === "none") return;
+  keyInput.value = getKey(p);
   keyInput.type = "password";
   $("toggle-key").textContent = "Ver";
-  fillModels(JSON.parse(localStorage.getItem(LS.models) || "[]"));
+  fillModels(p, JSON.parse(localStorage.getItem(LS.models(p)) || "[]"));
   $("models-msg").textContent = "";
+}
+provSel.onchange = () => showProvider(provSel.value);
+
+$("btn-settings").onclick = async () => {
+  provSel.value = getProvider();
+  showProvider(provSel.value);
   dlg.showModal();
   if (pythonReady) {
     try {
@@ -251,16 +278,18 @@ $("toggle-key").onclick = () => {
   $("toggle-key").textContent = show ? "Ocultar" : "Ver";
 };
 $("load-models").onclick = async () => {
+  const p = provSel.value;
   const key = keyInput.value.trim();
   if (!key) { $("models-msg").textContent = "Primero escribe la clave."; return; }
   if (!pythonReady) { $("models-msg").textContent = "El motor aún está cargando."; return; }
   $("models-msg").textContent = "Consultando…";
   try {
-    const list = (await rpc("models", key)).map((m) => m.name)
-      .filter((n) => /gemini/i.test(n) && !/embedding|image|tts|audio|live/i.test(n));
-    localStorage.setItem(LS.models, JSON.stringify(list));
-    fillModels(list);
-    $("models-msg").textContent = `Clave válida. ${list.length} modelos disponibles.`;
+    let list = (await rpc("models", key, p)).map((m) => m.name);
+    if (p === "gemini") list = list.filter((n) => /gemini/i.test(n) && !/embedding|image|tts|audio|live/i.test(n));
+    localStorage.setItem(LS.models(p), JSON.stringify(list));
+    fillModels(p, list);
+    $("models-msg").textContent = `Clave válida. ${list.length} modelos disponibles` +
+      (p === "openrouter" ? " (gratis y con soporte de herramientas)." : ".");
   } catch (e) { $("models-msg").textContent = humanError(e.message); }
 };
 $("update-data").onclick = async () => {
@@ -279,11 +308,17 @@ $("update-data").onclick = async () => {
   btn.textContent = "Actualizar datos de PvPoke ahora";
 };
 $("clear-key").onclick = () => { keyInput.value = ""; };
-dlg.addEventListener("close", () => {
+dlg.addEventListener("close", async () => {
   if (dlg.returnValue !== "save") return;
-  const k = keyInput.value.trim();
-  k ? localStorage.setItem(LS.key, k) : localStorage.removeItem(LS.key);
-  localStorage.setItem(LS.model, modelSel.value || DEFAULT_MODEL);
+  const p = provSel.value;
+  const changed = p !== getProvider();
+  localStorage.setItem(LS.provider, p);
+  if (p !== "none") {
+    const k = keyInput.value.trim();
+    k ? localStorage.setItem(LS.key(p), k) : localStorage.removeItem(LS.key(p));
+    if (modelSel.value) localStorage.setItem(LS.model(p), modelSel.value);
+  }
+  if (changed && pythonReady) await rpc("reset").catch(() => {});
   renderChips();
   if (pythonReady) readyStatus(lastInfo);
 });
@@ -300,7 +335,7 @@ $("btn-new").onclick = async () => {
 function welcome() {
   addMsg("ai", hasAI()
     ? "Hola. Puedo analizar equipos de **GO Battle League** (3) y **Play! Pokémon** (6, eliges 3), consultar rankings de PvPoke y simular combates. Dime tu equipo y el formato."
-    : "Hola. Sin clave de Gemini puedes usar comandos (toca **Ayuda**). Para conversar, añade tu clave en **Ajustes** (⚙).");
+    : "Hola. Pregúntame en español, por ejemplo: «analiza mi equipo: Medicham, Azumarill, Registeel», «top 10 de Ultra Ball» o «counters de Clefable». Toca **Ejemplos** para ver más. Funciona gratis y sin cuentas; en Ajustes (⚙) puedes activar una IA gratuita para explicaciones más libres.");
 }
 
 // ---------- arranque ----------
