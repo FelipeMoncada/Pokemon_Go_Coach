@@ -227,6 +227,12 @@ function renderChips() {
   const box = $("chips");
   box.innerHTML = "";
   const ai = hasAI();
+  const help = document.createElement("button");
+  help.type = "button";
+  help.className = "chip help";
+  help.textContent = "❓ Ayuda";
+  help.onclick = () => window.showHelp && window.showHelp();
+  box.appendChild(help);
   for (const [label, val] of ai ? CHIPS_AI : CHIPS_FREE) {
     const b = document.createElement("button");
     b.type = "button";
@@ -339,7 +345,7 @@ $("btn-new").onclick = async () => {
 function welcome() {
   addMsg("ai", hasAI()
     ? "Hola. Puedo analizar equipos de **GO Battle League** (3) y **Play! Pokémon** (6, eliges 3), consultar rankings de PvPoke y simular combates. Dime tu equipo y el formato."
-    : "Hola. Toca un botón de abajo (o el cuadriculado ▦ junto al cuadro de texto) para armar, analizar o corregir equipos eligiendo todo con toques. También puedes escribir en español, por ejemplo «arma un equipo con Medicham». Funciona gratis y sin cuentas.");
+    : "Hola. Toca **☰** (arriba) para ver todas las opciones y tus equipos, o un botón de abajo para abrir el asistente y elegir todo con toques (incluidos los ataques). **❓ Ayuda** explica cada función. También puedes escribir en español, por ejemplo «arma un equipo con Medicham». Funciona gratis y sin cuentas.");
 }
 
 // ---------- arranque ----------

@@ -34,3 +34,26 @@ def test_structured_entry_points(gm, monkeypatch):
     assert r["ok"] and "Escudos 1-0" in r["result"]["reply"]
     assert not json.loads(browser.run_tool("build_team", "{malo"))["ok"]
     assert json.loads(browser.formats())["ok"]
+
+
+def test_moves_and_followup_teams(gm, monkeypatch):
+    monkeypatch.setattr(browser, "_toolbox", browser.Toolbox(gm))
+    mv = json.loads(browser.moves("medicham", "gbl-great"))["result"]
+    fast_ids = [m["id"] for m in mv["fast"]]
+    assert mv["default"]["fast"] in fast_ids and "COUNTER" in fast_ids
+    assert all(c in [m["id"] for m in mv["charged"]] for c in mv["default"]["charged"])
+    assert not json.loads(browser.moves("agumon"))["ok"]
+    # ataques elegidos por el usuario llegan al simulador
+    r = json.loads(browser.run_tool("simulate_battle", json.dumps({
+        "pokemon_a": {"name": "medicham", "fast_move": "COUNTER", "charged_moves": ["ICE_PUNCH", "PSYCHIC"]},
+        "pokemon_b": "azumarill", "format": "gbl-great"})))["result"]
+    assert "COUNTER | ICE_PUNCH, PSYCHIC" in r["reply"]
+    # equipos para los botones de seguimiento
+    r = json.loads(browser.run_tool("build_team", json.dumps({"seeds": ["medicham"], "format": "gbl-great",
+                                                               "alternatives": 2})))["result"]
+    assert len(r["teams"]) == 2 and all(len(t["members"]) == 3 and t["members"][0] == "medicham" for t in r["teams"])
+    r = json.loads(browser.run_tool("improve_team", json.dumps({"team": ["medicham", "azumarill", "registeel"],
+                                                                 "format": "gbl-great"})))["result"]
+    assert r["teams"][0]["members"] == ["medicham", "azumarill", "registeel"]
+    if len(r["teams"]) > 1:
+        assert len(set(r["teams"][1]["members"])) == 3

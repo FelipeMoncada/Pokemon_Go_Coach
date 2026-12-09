@@ -117,8 +117,73 @@ def run_tool(name: str, args_json: str) -> str:
         args = _json.loads(args_json or "{}")
     except ValueError:
         return _err("Argumentos inválidos.")
-    out = render(name, _tb().call(name, args))
-    return _ok({"reply": out, "seconds": round(time.time() - t0, 2)})
+    result = _tb().call(name, args)
+    out = render(name, result)
+    return _ok({"reply": out, "seconds": round(time.time() - t0, 2), "teams": _result_teams(name, args, result)})
+
+
+def _ids(team) -> list[str]:
+    out = []
+    for x in team or []:
+        if isinstance(x, dict):
+            x = x.get("name")
+        sp = _tb().gm.find_species(str(x)) if x else None
+        out.append(sp.species_id if sp else str(x))
+    return out
+
+
+def _result_teams(name: str, args: dict, r: dict) -> list[dict]:
+    """Equipos que aparecen en un resultado, para ofrecer botones de seguimiento en la app."""
+    if "error" in r:
+        return []
+    fmt = args.get("format") or "gbl-great"
+    teams: list[dict] = []
+    if name == "build_team":
+        for i, t in enumerate(r.get("teams", []), 1):
+            teams.append({"label": f"Equipo {i}", "members": [m["speciesId"] for m in t["members"]], "format": r["format"]})
+    elif name == "practice_teams":
+        for i, t in enumerate(r.get("practiceTeams", []), 1):
+            teams.append({"label": f"Trío {i}", "members": [m["speciesId"] for m in t["members"]], "format": r["format"]})
+    elif name in ("analyze_team", "team_report", "suggest_team_members"):
+        teams.append({"label": "Este equipo", "members": _ids(args.get("team")), "format": fmt})
+    elif name == "improve_team":
+        cur = _ids(args.get("team"))
+        teams.append({"label": "Equipo actual", "members": cur, "format": fmt})
+        sw = r.get("recommendedSwap")
+        if sw:
+            teams.append({"label": "Con el cambio", "members": [sw["in"] if m == sw["out"] else m for m in cur],
+                          "format": fmt})
+    elif name == "team_preview":
+        teams.append({"label": "Trío recomendado", "members": r["recommendedMaximin"]["trio"], "format": "gbl-great"})
+    return teams
+
+
+def moves(species_id: str, format_key: str = "gbl-great") -> str:
+    """Ataques que puede aprender un Pokémon y el set por defecto (PvPoke) en el formato."""
+    from .analysis import get_meta, resolve_format
+    tb = _tb()
+    sp = tb.gm.find_species(species_id)
+    if sp is None:
+        return _err(f"No encontré {species_id}")
+    try:
+        fmt = resolve_format(tb.gm, format_key)
+        b = get_meta(tb.gm, fmt).build_for(sp)
+    except (ValueError, data.DataError) as exc:
+        return _err(str(exc))
+
+    def info(mid: str) -> dict:
+        m = tb.gm.moves[mid]
+        d = {"id": mid, "name": m.name, "type": m.type, "elite": mid in sp.elite_moves}
+        if m.is_fast:
+            d["detail"] = f"{m.power:g} daño · {m.energy_gain} energía · {m.turns} turno(s)"
+        else:
+            d["detail"] = f"{m.power:g} daño · {m.energy} energía"
+        return d
+
+    return _ok({"speciesId": sp.species_id, "name": sp.name,
+                "fast": [info(m) for m in sp.fast_moves if m in tb.gm.moves],
+                "charged": [info(m) for m in sp.charged_moves if m in tb.gm.moves],
+                "default": {"fast": b.fast.move_id, "charged": [m.move_id for m in b.charged]}})
 
 
 def species(format_key: str = "gbl-great") -> str:

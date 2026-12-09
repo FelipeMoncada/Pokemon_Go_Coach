@@ -1,7 +1,7 @@
 "use strict";
-/* Asistente con botones: elegir acción, formato y Pokémon sin escribir.
+/* Asistente con botones, selector de ataques, menú lateral y botones de seguimiento.
  * Llama directamente a las herramientas deterministas (no usa IA). Usa globales de app.js:
- * rpc, addMsg, addTyping, humanError, pythonReady, busy, updateSendState, $.
+ * rpc, addMsg, addTyping, humanError, pythonReady, busy, updateSendState, $, SUPPORT_URL.
  */
 
 const FORMATS_MAIN = [
@@ -12,33 +12,34 @@ const isPP = (f) => f.startsWith("pp-");
 const teamSize = (f) => (isPP(f) ? 6 : 3);
 
 const ACTIONS = [
-  { id: "build", label: "Armar equipo", tool: "build_team", hint: "Elige uno o más Pokémon base (hasta 2 en GBL, 5 en Play! Pokémon) y te propongo equipos completos.",
+  { id: "build", label: "Armar equipo", icon: "🧩", tool: "build_team",
+    hint: "Elige uno o más Pokémon base (hasta 2 en GBL, 5 en Play! Pokémon) y te propongo equipos completos.",
     picks: [{ key: "seeds", label: "Pokémon base", min: 1, max: (f) => teamSize(f) - 1 }],
-    extra: (a) => ({ alternatives: 3 }) },
-  { id: "team", label: "Analizar equipo", tool: "analyze_team",
+    extra: () => ({ alternatives: 3 }) },
+  { id: "team", label: "Analizar equipo", icon: "📊", tool: "analyze_team",
     picks: [{ key: "team", label: "Tu equipo", min: 1, max: teamSize, saved: true }] },
-  { id: "report", label: "Fortalezas y debilidades", tool: "team_report",
+  { id: "report", label: "Fortalezas y debilidades", icon: "⚖️", tool: "team_report",
     picks: [{ key: "team", label: "Tu equipo", min: 2, max: teamSize, saved: true }] },
-  { id: "improve", label: "¿A quién cambio?", tool: "improve_team",
+  { id: "improve", label: "¿A quién cambio?", icon: "🔁", tool: "improve_team",
     picks: [{ key: "team", label: "Tu equipo", min: 2, max: teamSize, saved: true }] },
-  { id: "suggest", label: "Siguiente miembro", tool: "suggest_team_members",
+  { id: "suggest", label: "Siguiente miembro", icon: "➕", tool: "suggest_team_members",
     picks: [{ key: "team", label: "Tu equipo incompleto", min: 1, max: (f) => teamSize(f) - 1, saved: true }] },
-  { id: "sim", label: "Combate 1 vs 1", tool: "simulate_battle", shields: true,
+  { id: "sim", label: "Combate 1 vs 1", icon: "⚔️", tool: "simulate_battle", shields: true,
     picks: [{ key: "pokemon_a", label: "Tu Pokémon", min: 1, max: () => 1, single: true },
             { key: "pokemon_b", label: "Rival", min: 1, max: () => 1, single: true }] },
-  { id: "counters", label: "Counters", tool: "find_counters",
+  { id: "counters", label: "Counters", icon: "🎯", tool: "find_counters",
     picks: [{ key: "target", label: "Pokémon a vencer", min: 1, max: () => 1, single: true }] },
-  { id: "info", label: "Ficha", tool: "pokemon_info",
-    picks: [{ key: "name", label: "Pokémon", min: 1, max: () => 1, single: true }] },
-  { id: "preview", label: "Qué 3 llevar", tool: "team_preview", onlyPP: true,
+  { id: "info", label: "Ficha", icon: "📄", tool: "pokemon_info",
+    picks: [{ key: "name", label: "Pokémon", min: 1, max: () => 1, single: true, noMoves: true }] },
+  { id: "preview", label: "Qué 3 llevar", icon: "🃏", tool: "team_preview", onlyPP: true,
     hint: "Play! Pokémon: con tu lista y la del rival, qué 3 llevar.",
     picks: [{ key: "my_team", label: "Tu equipo", min: 3, max: () => 6, saved: true },
             { key: "their_team", label: "Equipo rival", min: 3, max: () => 6, saved: true }] },
-  { id: "practice", label: "Practicar en GBL", tool: "practice_teams", fixedFormat: "pp-championship",
+  { id: "practice", label: "Practicar en GBL", icon: "🏋️", tool: "practice_teams", fixedFormat: "pp-championship",
     hint: "Con tu equipo de torneo, los mejores tríos para jugar Liga Super Ball en GBL.",
     picks: [{ key: "pp_team", label: "Tu equipo de torneo", min: 3, max: () => 6, saved: true }],
     extra: () => ({ gbl_format: "gbl-great" }) },
-  { id: "top", label: "Ranking", tool: "top_rankings", picks: [], top: true },
+  { id: "top", label: "Ranking", icon: "🏆", tool: "top_rankings", picks: [], top: true },
 ];
 const ROLES = [["overall", "General"], ["leads", "Leads"], ["switches", "Switches"], ["closers", "Closers"],
                ["chargers", "Chargers"], ["attackers", "Attackers"], ["consistency", "Consistencia"]];
@@ -46,15 +47,21 @@ const SHIELDS = [["all", "Todos"], ["0-0", "0-0"], ["1-1", "1-1"], ["2-2", "2-2"
                  ["2-1", "2-1"], ["1-2", "1-2"]];
 const LS_TEAMS = "pogo.teams";
 
-const st = { action: "build", format: "gbl-great", picks: {}, shields: "all", role: "overall", n: 20 };
+// st.moves: ataques elegidos por el usuario, por especie: {fast, charged:[...]}; sin entrada = set de PvPoke
+const st = { action: "build", format: "gbl-great", picks: {}, moves: {}, editing: null, shields: "all",
+             role: "overall", n: 20, query: {} };
 const speciesCache = new Map();   // formato -> [[id, nombre, rank, tipos]]
+const movesCache = new Map();     // "formato:id" -> {fast, charged, default}
 const nameOf = new Map();         // id -> nombre
 let otherFormats = null;
 
 const norm = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const action = () => ACTIONS.find((a) => a.id === st.action);
+const btn = (cls, text, onclick) => { const b = el("button", cls, text); b.type = "button"; b.onclick = onclick; return b; };
+const action = (id = st.action) => ACTIONS.find((a) => a.id === id);
 const fmtFor = (a) => a.fixedFormat || st.format;
+const fmtLabel = (f) => (FORMATS_MAIN.find((x) => x[0] === f) || [f, (otherFormats || []).find((x) => x.key === f)?.title || f])[1];
+const pretty = (id) => nameOf.get(id) || String(id).split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
 async function loadSpecies(fmt) {
   if (!speciesCache.has(fmt)) {
@@ -64,9 +71,28 @@ async function loadSpecies(fmt) {
   }
   return speciesCache.get(fmt);
 }
+async function loadMoves(fmt, id) {
+  const k = fmt + ":" + id;
+  if (!movesCache.has(k)) movesCache.set(k, await rpc("moves", id, fmt));
+  return movesCache.get(k);
+}
 
 function savedTeams() { try { return JSON.parse(localStorage.getItem(LS_TEAMS) || "[]"); } catch { return []; } }
 function storeTeams(t) { localStorage.setItem(LS_TEAMS, JSON.stringify(t)); }
+function saveTeam(members, format, movesMap, suggested = "") {
+  const name = (prompt("Nombre para este equipo:", suggested) || "").trim();
+  if (!name) return false;
+  const moves = {};
+  for (const id of members) if (movesMap && movesMap[id]) moves[id] = movesMap[id];
+  storeTeams(savedTeams().filter((x) => x.name !== name).concat([{ name, members: members.slice(), format, moves }]));
+  return true;
+}
+
+// Especificación que entiende el motor: id simple o {name, fast_move, charged_moves}
+function spec(id) {
+  const m = st.moves[id];
+  return m ? { name: id, fast_move: m.fast, charged_moves: m.charged.filter(Boolean) } : id;
+}
 
 // ---------- render del asistente ----------
 const sheet = $("assistant-body");
@@ -74,38 +100,32 @@ const sheet = $("assistant-body");
 function render() {
   const a = action();
   sheet.innerHTML = "";
-  // acciones
   sheet.appendChild(el("h2", null, "Asistente"));
-  const grid = el("div", "seg");
+  const row = el("div", "seg");
   for (const x of ACTIONS) {
-    const b = el("button", "seg-btn" + (x.id === st.action ? " on" : ""), x.label);
-    b.type = "button";
-    b.onclick = () => { st.action = x.id; if (x.onlyPP && !isPP(st.format)) st.format = "pp-championship"; render(); };
-    grid.appendChild(b);
+    row.appendChild(btn("seg-btn" + (x.id === st.action ? " on" : ""), `${x.icon} ${x.label}`, () => {
+      st.action = x.id; st.editing = null; if (x.onlyPP && !isPP(st.format)) st.format = "pp-championship"; render();
+    }));
   }
-  sheet.appendChild(grid);
-  requestAnimationFrame(() => { const on = grid.querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" }); });
+  sheet.appendChild(row);
+  requestAnimationFrame(() => { const on = row.querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" }); });
   if (a.hint) sheet.appendChild(el("p", "hint", a.hint));
 
-  // formato
   if (!a.fixedFormat) {
     sheet.appendChild(el("label", null, "Formato"));
-    const row = el("div", "chips-row");
+    const fr = el("div", "chips-row");
     for (const [k, label] of FORMATS_MAIN) {
       if (a.onlyPP && !isPP(k)) continue;
-      const b = el("button", "chip" + (st.format === k ? " on" : ""), label);
-      b.type = "button";
-      b.onclick = () => { st.format = k; trimPicks(); render(); };
-      row.appendChild(b);
+      fr.appendChild(btn("chip" + (st.format === k ? " on" : ""), label, () => { st.format = k; trimPicks(); render(); }));
     }
     if (!a.onlyPP) {
       const sel = el("select", "chip-select");
       sel.appendChild(new Option("Otras copas…", ""));
       for (const f of otherFormats || []) sel.appendChild(new Option(f.title, f.key, false, f.key === st.format));
       sel.onchange = () => { if (sel.value) { st.format = sel.value; trimPicks(); render(); } };
-      row.appendChild(sel);
+      fr.appendChild(sel);
     }
-    sheet.appendChild(row);
+    sheet.appendChild(fr);
   } else {
     sheet.appendChild(el("p", "hint", "Formato de origen: Play! Pokémon · destino: GO Battle League, Liga Super Ball."));
   }
@@ -114,57 +134,39 @@ function render() {
 
   if (a.shields) {
     sheet.appendChild(el("label", null, "Escudos (tuyos-rival)"));
-    const row = el("div", "chips-row");
-    for (const [k, label] of SHIELDS) {
-      const b = el("button", "chip" + (st.shields === k ? " on" : ""), label);
-      b.type = "button";
-      b.onclick = () => { st.shields = k; render(); };
-      row.appendChild(b);
-    }
-    sheet.appendChild(row);
+    const sr = el("div", "chips-row");
+    for (const [k, label] of SHIELDS) sr.appendChild(btn("chip" + (st.shields === k ? " on" : ""), label, () => { st.shields = k; render(); }));
+    sheet.appendChild(sr);
   }
   if (a.top) {
     sheet.appendChild(el("label", null, "Rol"));
-    const row = el("div", "chips-row");
-    for (const [k, label] of ROLES) {
-      const b = el("button", "chip" + (st.role === k ? " on" : ""), label);
-      b.type = "button"; b.onclick = () => { st.role = k; render(); }; row.appendChild(b);
-    }
-    sheet.appendChild(row);
+    const rr = el("div", "chips-row");
+    for (const [k, label] of ROLES) rr.appendChild(btn("chip" + (st.role === k ? " on" : ""), label, () => { st.role = k; render(); }));
+    sheet.appendChild(rr);
     sheet.appendChild(el("label", null, "Cuántos"));
-    const row2 = el("div", "chips-row");
-    for (const n of [10, 20, 30, 50]) {
-      const b = el("button", "chip" + (st.n === n ? " on" : ""), String(n));
-      b.type = "button"; b.onclick = () => { st.n = n; render(); }; row2.appendChild(b);
-    }
-    sheet.appendChild(row2);
+    const nr = el("div", "chips-row");
+    for (const n of [10, 20, 30, 50]) nr.appendChild(btn("chip" + (st.n === n ? " on" : ""), String(n), () => { st.n = n; render(); }));
+    sheet.appendChild(nr);
   }
 
-  const actions = el("div", "sheet-actions");
-  const close = el("button", "ghost", "Cerrar"); close.type = "button"; close.onclick = () => $("assistant").close();
-  const go = el("button", "primary", "Calcular"); go.type = "button"; go.id = "assistant-go";
   const problem = validate(a);
-  go.disabled = !!problem || !pythonReady || busy;
-  go.onclick = run;
-  actions.append(close, go);
   if (problem) sheet.appendChild(el("p", "hint", problem));
+  const actions = el("div", "sheet-actions");
+  const go = btn("primary", "Calcular", run);
+  go.id = "assistant-go";
+  go.disabled = !!problem || !pythonReady || busy;
+  actions.append(btn("ghost", "Cerrar", () => $("assistant").close()), go);
   sheet.appendChild(actions);
 }
 
-function maxFor(a, p) { return p.max(fmtFor(a)); }
-
+const maxFor = (a, p) => p.max(fmtFor(a));
 function trimPicks() {
   const a = action();
-  for (const p of a.picks) {
-    const list = st.picks[p.key] || [];
-    st.picks[p.key] = list.slice(0, maxFor(a, p));
-  }
+  for (const p of a.picks) st.picks[p.key] = (st.picks[p.key] || []).slice(0, maxFor(a, p));
 }
-
 function validate(a) {
   for (const p of a.picks) {
-    const n = (st.picks[p.key] || []).length;
-    if (n < p.min) return `Falta elegir: ${p.label} (mínimo ${p.min}).`;
+    if ((st.picks[p.key] || []).length < p.min) return `Falta elegir: ${p.label} (mínimo ${p.min}).`;
   }
   return "";
 }
@@ -174,26 +176,21 @@ function picker(a, p) {
   const max = maxFor(a, p);
   const chosen = st.picks[p.key] || (st.picks[p.key] = []);
   box.appendChild(el("label", null, `${p.label} (${chosen.length}/${max})`));
-  const sel = el("div", "chips-row");
-  chosen.forEach((id, i) => {
-    const c = el("button", "chip on", `${nameOf.get(id) || id} ✕`);
-    c.type = "button";
-    c.title = "Quitar";
-    c.onclick = () => { chosen.splice(i, 1); render(); };
-    sel.appendChild(c);
-  });
-  box.appendChild(sel);
-
+  chosen.forEach((id, i) => box.appendChild(memberCard(a, p, chosen, id, i)));
   if (p.saved) box.appendChild(savedRow(a, p, chosen, max));
-
   if (chosen.length < max) {
     const input = el("input", "search");
     input.type = "search";
     input.placeholder = "Escribe para buscar (en inglés)…";
     input.autocomplete = "off";
+    input.dataset.pick = p.key;
+    input.value = st.query[p.key] || "";   // lo escrito sobrevive a cada redibujado
     const list = el("div", "sugg");
+    let seq = 0;
     const refresh = async () => {
+      const mine = ++seq;
       const all = await loadSpecies(fmtFor(a));
+      if (mine !== seq) return;              // llegó una búsqueda más reciente
       const q = norm(input.value);
       const taken = new Set(chosen);
       const hits = [];
@@ -205,65 +202,121 @@ function picker(a, p) {
       list.innerHTML = "";
       if (!q) list.appendChild(el("span", "hint", "Más usados según PvPoke:"));
       for (const [id, name, rank, types] of hits) {
-        const b = el("button", "sugg-btn");
-        b.type = "button";
+        const b = btn("sugg-btn", null, () => { chosen.push(id); st.query[p.key] = ""; render(); });
         b.append(el("span", null, name), el("small", null, `#${rank} · ${types}`));
-        b.onclick = () => { chosen.push(id); render(); focusPicker(p.key); };
         list.appendChild(b);
       }
       if (!hits.length) list.appendChild(el("span", "hint", "Sin resultados en este formato."));
     };
-    input.oninput = refresh;
-    input.dataset.pick = p.key;
+    input.oninput = () => { st.query[p.key] = input.value; refresh(); };
     box.append(input, list);
     refresh();
   }
   return box;
 }
 
-function focusPicker(key) {
-  const i = sheet.querySelector(`input[data-pick="${key}"]`);
-  if (i && !matchMedia("(pointer: coarse)").matches) i.focus();
+// Tarjeta de un Pokémon elegido: nombre, ataques (editables) y quitar
+function memberCard(a, p, chosen, id, i) {
+  const card = el("div", "member");
+  const head = el("div", "member-head");
+  head.appendChild(el("strong", null, pretty(id)));
+  const movesLine = el("span", "member-moves", "…");
+  if (!p.noMoves) head.appendChild(movesLine);
+  const tools = el("span", "member-tools");
+  const key = p.key + ":" + id;
+  if (!p.noMoves) {
+    tools.appendChild(btn("mini" + (st.editing === key ? " on" : ""), "✎ ataques", () => {
+      st.editing = st.editing === key ? null : key; render();
+    }));
+  }
+  tools.appendChild(btn("mini", "✕", () => { chosen.splice(i, 1); if (st.editing === key) st.editing = null; render(); }));
+  head.appendChild(tools);
+  card.appendChild(head);
+  if (p.noMoves) return card;
+
+  const fmt = fmtFor(a);
+  loadMoves(fmt, id).then((mv) => {
+    const cur = st.moves[id] || mv.default;
+    const nm = (mid) => (mv.fast.concat(mv.charged).find((m) => m.id === mid) || { name: mid }).name;
+    movesLine.textContent = `${nm(cur.fast)} | ${cur.charged.filter(Boolean).map(nm).join(", ")}` + (st.moves[id] ? " (tuyo)" : " (PvPoke)");
+    if (st.editing !== key) return;
+    const ed = el("div", "move-editor");
+    const mk = (label, list, value, allowNone, onchange) => {
+      const w = el("label", "move-row");
+      w.appendChild(el("span", null, label));
+      const s = el("select");
+      if (allowNone) s.appendChild(new Option("— ninguno —", ""));
+      for (const m of list) s.appendChild(new Option(`${m.elite ? "★ " : ""}${m.name} · ${m.type} · ${m.detail}`, m.id, false, m.id === value));
+      s.value = value || "";
+      s.onchange = () => onchange(s.value);
+      w.appendChild(s);
+      return w;
+    };
+    const set = (fast, c1, c2) => {
+      const d = mv.default;
+      const charged = [c1, c2].filter(Boolean);
+      const isDefault = fast === d.fast && charged.join() === d.charged.join();
+      if (isDefault) delete st.moves[id]; else st.moves[id] = { fast, charged };
+      render();
+    };
+    ed.appendChild(mk("Rápido", mv.fast, cur.fast, false, (v) => set(v, cur.charged[0], cur.charged[1])));
+    ed.appendChild(mk("Cargado 1", mv.charged, cur.charged[0], false, (v) => set(cur.fast, v, cur.charged[1] === v ? "" : cur.charged[1])));
+    ed.appendChild(mk("Cargado 2", mv.charged.filter((m) => m.id !== cur.charged[0]), cur.charged[1], true, (v) => set(cur.fast, cur.charged[0], v)));
+    const foot = el("div", "chips-row");
+    foot.appendChild(el("span", "hint", "★ = ataque élite (MT élite o evento)."));
+    if (st.moves[id]) foot.appendChild(btn("mini", "Restablecer set de PvPoke", () => { delete st.moves[id]; render(); }));
+    ed.appendChild(foot);
+    card.appendChild(ed);
+  }).catch((e) => { movesLine.textContent = "(sin datos de ataques)"; console.warn(e); });
+  return card;
 }
 
 function savedRow(a, p, chosen, max) {
-  const row = el("div", "chips-row saved");
-  const teams = savedTeams();
-  for (const t of teams) {
-    const b = el("button", "chip small", `📁 ${t.name}`);
-    b.type = "button";
+  const r = el("div", "chips-row saved");
+  for (const t of savedTeams()) {
+    const b = btn("chip small", `📁 ${t.name}`, () => {
+      st.picks[p.key] = t.members.slice(0, max);
+      Object.assign(st.moves, t.moves || {});
+      render();
+    });
     b.title = "Cargar equipo guardado (mantén pulsado para borrar)";
-    b.onclick = () => { st.picks[p.key] = t.members.slice(0, max); render(); };
     b.oncontextmenu = (e) => {
       e.preventDefault();
       if (confirm(`¿Borrar el equipo guardado «${t.name}»?`)) { storeTeams(savedTeams().filter((x) => x.name !== t.name)); render(); }
     };
-    row.appendChild(b);
+    r.appendChild(b);
   }
-  if (chosen.length >= 2) {
-    const s = el("button", "chip small", "💾 Guardar");
-    s.type = "button";
-    s.onclick = () => {
-      const name = (prompt("Nombre para este equipo:", "") || "").trim();
-      if (!name) return;
-      const rest = savedTeams().filter((x) => x.name !== name);
-      rest.push({ name, members: chosen.slice() });
-      storeTeams(rest);
-      render();
-    };
-    row.appendChild(s);
-  }
-  return row;
+  if (chosen.length >= 2) r.appendChild(btn("chip small", "💾 Guardar", () => { if (saveTeam(chosen, fmtFor(a), st.moves)) render(); }));
+  return r;
 }
 
 // ---------- ejecutar ----------
-async function run() {
+async function runTool(summary, tool, args) {
+  if (busy || !pythonReady) return;
+  busy = true; updateSendState();
+  addMsg("me", summary);
+  const typing = addTyping();
+  try {
+    const r = await rpc("run_tool", tool, JSON.stringify(args));
+    typing.remove();
+    const msg = addMsg("cmd", r.reply, `${r.seconds} s`);
+    if (r.teams && r.teams.length) msg.appendChild(followups(r.teams, args));
+  } catch (err) {
+    typing.remove();
+    addMsg("error", humanError(err.message));
+  } finally {
+    busy = false; updateSendState();
+  }
+}
+
+function run() {
   const a = action();
   const fmt = fmtFor(a);
   const args = {};
   for (const p of a.picks) {
     const v = st.picks[p.key] || [];
-    args[p.key] = p.single ? v[0] : v.slice();
+    if (p.noMoves) args[p.key] = v[0];
+    else args[p.key] = p.single ? spec(v[0]) : v.map(spec);
   }
   if (a.id !== "practice") args.format = fmt;
   if (a.shields && st.shields !== "all") {
@@ -273,43 +326,153 @@ async function run() {
   if (a.top) { args.category = st.role; args.n = st.n; }
   Object.assign(args, a.extra ? a.extra(a) : {});
 
-  const fmtLabel = (FORMATS_MAIN.find((f) => f[0] === fmt) || [fmt, (otherFormats || []).find((f) => f.key === fmt)?.title || fmt])[1];
-  const names = a.picks.map((p) => (st.picks[p.key] || []).map((id) => nameOf.get(id) || id).join(", ")).filter(Boolean);
-  let summary = `${a.label} · ${a.id === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel}`;
+  const names = a.picks.map((p) => (st.picks[p.key] || []).map((id) => pretty(id) + (st.moves[id] && !p.noMoves ? "*" : "")).join(", ")).filter(Boolean);
+  let summary = `${a.icon} ${a.label} · ${a.id === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel(fmt)}`;
   if (names.length) summary += " · " + names.join(a.id === "sim" ? " vs " : " | ");
   if (a.shields) summary += ` · escudos ${st.shields === "all" ? "0-0, 1-1, 2-2" : st.shields}`;
   if (a.top) summary += ` · ${ROLES.find((r) => r[0] === st.role)[1]} · top ${st.n}`;
-
+  if (names.some((n) => n.includes("*"))) summary += " · (* ataques elegidos por ti)";
   $("assistant").close();
-  busy = true; updateSendState();
-  addMsg("me", summary);
-  const typing = addTyping();
-  try {
-    const r = await rpc("run_tool", a.tool, JSON.stringify(args));
-    typing.remove();
-    addMsg("cmd", r.reply, `${r.seconds} s`);
-  } catch (err) {
-    typing.remove();
-    addMsg("error", humanError(err.message));
-  } finally {
-    busy = false; updateSendState();
+  runTool(summary, a.tool, args);
+}
+
+// Ejecuta una acción sobre un equipo concreto (botones de seguimiento y menú lateral)
+function runOnTeam(actionId, members, format, label) {
+  const a = action(actionId);
+  const key = a.picks[0].key;
+  const fmt = a.fixedFormat ? a.fixedFormat : (a.onlyPP && !isPP(format) ? "pp-championship" : format);
+  const args = { [key]: members.map(spec) };
+  if (actionId !== "practice") args.format = fmt;
+  Object.assign(args, a.extra ? a.extra(a) : {});
+  runTool(`${a.icon} ${a.label} · ${actionId === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel(fmt)} · ${label ? label + ": " : ""}${members.map(pretty).join(", ")}`, a.tool, args);
+}
+
+// Botones bajo cada resultado para seguir trabajando con los equipos que aparecen en él
+function followups(teams, args) {
+  const box = el("div", "followups");
+  for (const t of teams) {
+    const row = el("div", "fu-row");
+    row.appendChild(el("span", "fu-label", t.label));
+    const size = t.members.length;
+    row.appendChild(btn("mini", "💾 Guardar", (e) => {
+      if (saveTeam(t.members, t.format, st.moves, t.label)) { e.target.textContent = "✓ Guardado"; e.target.disabled = true; }
+    }));
+    if (size >= 1) row.appendChild(btn("mini", "📊 Analizar", () => runOnTeam("team", t.members, t.format, t.label)));
+    if (size >= 2) row.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label)));
+    if (size >= 2) row.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label)));
+    if (size >= 4 || isPP(t.format)) row.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label)));
+    row.appendChild(btn("mini", "✎ Editar", () => openWith("team", t.format, t.members)));
+    box.appendChild(row);
   }
+  return box;
+}
+
+function openWith(actionId, format, members) {
+  const a = action(actionId);
+  st.action = actionId;
+  if (format && !a.fixedFormat) st.format = format;
+  if (a.picks[0]) st.picks[a.picks[0].key] = members.slice(0, a.picks[0].max(fmtFor(a)));
+  st.editing = null;
+  openAssistant();
 }
 
 async function openAssistant(actionId) {
-  if (actionId) st.action = actionId;
+  if (actionId) { st.action = actionId; st.editing = null; }
   const a = action();
   if (a.onlyPP && !isPP(st.format)) st.format = "pp-championship";
   if (!otherFormats && pythonReady) {
-    try {
-      otherFormats = (await rpc("formats")).filter((f) => f.key.includes(":") && f.rankingsPublic !== false);
-    } catch { otherFormats = []; }
+    try { otherFormats = (await rpc("formats")).filter((f) => f.key.includes(":") && f.rankingsPublic !== false); }
+    catch { otherFormats = []; }
   }
+  closeDrawer();
   render();
-  $("assistant").showModal();
-  if (pythonReady) loadSpecies(fmtFor(a)).then(() => { if ($("assistant").open) render(); }).catch(() => {});
+  if (!$("assistant").open) $("assistant").showModal();
+  // Solo se vuelve a dibujar si faltaban nombres de Pokémon ya elegidos (p. ej. tras cargar un equipo guardado)
+  const missing = () => a.picks.some((p) => (st.picks[p.key] || []).some((id) => !nameOf.has(id)));
+  if (pythonReady && missing()) loadSpecies(fmtFor(a)).then(() => { if ($("assistant").open && missing() === false) render(); }).catch(() => {});
 }
 
+// ---------- menú lateral ----------
+const drawer = $("drawer");
+function closeDrawer() { if (drawer.open) drawer.close(); }
+function renderDrawer() {
+  const body = $("drawer-body");
+  body.innerHTML = "";
+  const top = el("div", "drawer-top");
+  top.append(el("h2", null, "Menú"), btn("mini", "✕", closeDrawer));
+  body.appendChild(top);
+
+  body.appendChild(el("h3", null, "Acciones"));
+  const grid = el("div", "drawer-grid");
+  for (const a of ACTIONS) grid.appendChild(btn("drawer-btn", `${a.icon} ${a.label}`, () => openAssistant(a.id)));
+  body.appendChild(grid);
+
+  body.appendChild(el("h3", null, "Mis equipos"));
+  const teams = savedTeams();
+  if (!teams.length) body.appendChild(el("p", "hint", "Aún no hay equipos guardados. Usa 💾 en el asistente o bajo un resultado."));
+  for (const t of teams) {
+    const card = el("details", "team-card");
+    const sum = el("summary");
+    sum.append(el("strong", null, t.name), el("small", null, ` · ${fmtLabel(t.format || "gbl-great")} · ${t.members.map(pretty).join(", ")}`));
+    card.appendChild(sum);
+    const acts = el("div", "chips-row");
+    const run1 = (id) => () => { closeDrawer(); Object.assign(st.moves, t.moves || {}); runOnTeam(id, t.members, t.format || "gbl-great", t.name); };
+    acts.appendChild(btn("mini", "📊 Analizar", run1("team")));
+    if (t.members.length >= 2) acts.appendChild(btn("mini", "⚖️ Fortalezas", run1("report")));
+    if (t.members.length >= 2) acts.appendChild(btn("mini", "🔁 ¿Cambio?", run1("improve")));
+    if (t.members.length < teamSize(t.format || "gbl-great")) acts.appendChild(btn("mini", "🧩 Completar", run1("build")));
+    if (t.members.length >= 3) acts.appendChild(btn("mini", "🏋️ Practicar GBL", run1("practice")));
+    if (t.members.length >= 3) acts.appendChild(btn("mini", "🃏 Qué 3 llevar", () => {
+      Object.assign(st.moves, t.moves || {});
+      st.picks.my_team = t.members.slice(0, 6);
+      openAssistant("preview");
+    }));
+    acts.appendChild(btn("mini", "✎ Editar", () => { Object.assign(st.moves, t.moves || {}); openWith("team", t.format || "gbl-great", t.members); }));
+    acts.appendChild(btn("mini danger-text", "🗑 Borrar", () => {
+      if (confirm(`¿Borrar «${t.name}»?`)) { storeTeams(savedTeams().filter((x) => x.name !== t.name)); renderDrawer(); }
+    }));
+    card.appendChild(acts);
+    body.appendChild(card);
+  }
+
+  body.appendChild(el("h3", null, "General"));
+  const gen = el("div", "drawer-grid");
+  gen.appendChild(btn("drawer-btn", "❓ Ayuda", () => { closeDrawer(); showHelp(); }));
+  gen.appendChild(btn("drawer-btn", "⚙️ Ajustes", () => { closeDrawer(); $("btn-settings").click(); }));
+  gen.appendChild(btn("drawer-btn", "🗨️ Nueva conversación", () => { closeDrawer(); $("btn-new").click(); }));
+  if (typeof SUPPORT_URL === "string" && SUPPORT_URL) {
+    gen.appendChild(btn("drawer-btn", "♥ Apoyar el proyecto", () => window.open(SUPPORT_URL, "_blank", "noopener")));
+  }
+  body.appendChild(gen);
+}
+function openDrawer() { renderDrawer(); drawer.showModal(); }
+
+const HELP_MD = `### Cómo usar el Coach PvP
+**Botones** (modo gratis, sin cuentas):
+- **☰ Menú** (arriba): todas las acciones, tus equipos guardados con acciones rápidas, ayuda y ajustes.
+- **▦** junto al cuadro de texto, o los botones de abajo: abren el **asistente**. Eliges acción, formato y Pokémon tocando; con **✎ ataques** cambias el rápido y los cargados (★ = élite).
+- Bajo cada resultado aparecen botones para **seguir trabajando** con ese equipo: guardar, analizar, fortalezas, ¿a quién cambio?, practicar en GBL o editar.
+
+**Acciones**
+- 🧩 **Armar equipo**: desde 1-2 Pokémon (GBL) o hasta 5 (Play! Pokémon), equipos completos con roles.
+- 📊 **Analizar** · ⚖️ **Fortalezas y debilidades** · 🔁 **¿A quién cambio?** (aporte de cada miembro y sustitutos).
+- ➕ **Siguiente miembro** · ⚔️ **Combate 1 vs 1** con escudos · 🎯 **Counters** · 📄 **Ficha** · 🏆 **Ranking** por rol.
+- 🃏 **Qué 3 llevar** (Play! Pokémon, con la lista rival) · 🏋️ **Practicar en GBL** con tu equipo de torneo.
+
+**Cómo leer los números**
+- **Rating** 0-1000 de un combate: más de 500 = gana.
+- **Cobertura**: parte del meta (ponderada por PvPoke) a la que al menos un miembro gana; **doble**: al menos dos.
+- **Roles**: lead, switch y closer según las puntuaciones de rol de PvPoke.
+
+**También puedes escribir**, por ejemplo: «arma un equipo con Medicham», «fortalezas y debilidades de Medicham, Azumarill, Registeel».
+
+**Límites**: rankings y sets de ataques vienen de PvPoke (simulación, no uso real); los combates son de un simulador propio aproximado (~90 % de acuerdo con PvPoke en sus enfrentamientos publicados).`;
+
+function showHelp() { addMsg("ai", HELP_MD); }
+
 $("btn-assistant").onclick = () => openAssistant();
+$("btn-menu").onclick = openDrawer;
 $("assistant").addEventListener("click", (e) => { if (e.target === $("assistant")) $("assistant").close(); });
+drawer.addEventListener("click", (e) => { if (e.target === drawer) closeDrawer(); });
 window.openAssistant = openAssistant;
+window.showHelp = showHelp;

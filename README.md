@@ -123,6 +123,13 @@ En la app, los accesos rápidos y el botón ▦ abren un asistente en el que tod
 - **Equipos guardados:** 💾 guarda el equipo en el teléfono (`localStorage`) y 📁 lo carga; mantener pulsado
   📁 lo borra.
 
+- **✎ ataques** en cada Pokémon elegido: rápido y dos cargados, con tipo, daño y energía; ★ marca los
+  ataques élite. Sin cambios se usa el set de PvPoke; los ataques elegidos se guardan con el equipo.
+- **☰ Menú** lateral: todas las acciones, «Mis equipos» con acciones directas sobre cada uno (analizar,
+  fortalezas, ¿a quién cambio?, completar, practicar en GBL, qué 3 llevar, editar, borrar), ayuda y ajustes.
+- **Botones bajo cada resultado:** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o editar cada
+  equipo que aparece (los propuestos, el equipo con el cambio recomendado, etc.).
+
 El asistente llama directamente a las herramientas (`browser.run_tool`), sin pasar por el intérprete de texto.
 
 ## Construcción y corrección de equipos (`pogo_coach/teambuilder.py`)
