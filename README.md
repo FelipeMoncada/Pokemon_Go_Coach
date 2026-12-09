@@ -113,6 +113,34 @@ Detalles verificados en Chromium con un Pixel 7 emulado (no en un teléfono real
 - Pyodide 314 debe cargarse como módulo (`pyodide.mjs`): con `importScripts()` en un worker clásico falla
   en Chromium.
 
+## Construcción y corrección de equipos (`pogo_coach/teambuilder.py`)
+
+| Función | Qué hace | Ejemplo en el modo gratis |
+|---|---|---|
+| `build_team` | Completa un equipo (3 en GBL, 6 en Play! Pokémon) a partir de 1-3 Pokémon base; devuelve alternativas | «arma un equipo con Medicham» |
+| `improve_team` | Aporte de cada miembro (cuánto empeora el equipo sin él) y mejores sustitutos | «¿a quién sustituyo en Medicham, Azumarill, Registeel?» |
+| `team_report` | Fortalezas y debilidades, cada una con su dato | «fortalezas y debilidades de …» |
+| `practice_teams` | Mejores tríos de GBL hechos con tu equipo de Play! Pokémon | «tríos para practicar en GBL con mi equipo de torneo: …» |
+
+Criterios (discutibles, por eso explícitos):
+- **Candidatos y rivales:** salen del ranking de PvPoke del formato, con el set de ataques que PvPoke recomienda.
+  Los rivales pesan según su puntuación de PvPoke.
+- **Objetivo:** se maximiza en orden la cobertura, luego la cobertura doble y, en equipos de 6, la cobertura triple
+  (con 6 Pokémon las dos primeras llegan casi siempre al 100 %). La puntuación de equipo desempata.
+- **Roles de GBL:** lead, switch y closer se asignan según las puntuaciones de rol de PvPoke.
+- **Pokédex:** nunca se repite un número.
+- **Búsqueda:** es exhaustiva cuando caben pocas combinaciones (por ejemplo, GBL con 1-2 Pokémon base). Si no, se usa
+  búsqueda en haz con mejora local, que no garantiza el óptimo.
+- **Sustitución recomendada:** se elige por ese orden lexicográfico, de modo que puede ganar cobertura a costa de
+  cobertura doble. Por eso se muestran ambos cambios.
+- **Fuera del modelo:** el orden de juego, el uso real de los jugadores y la información de la lista rival.
+
+## Apoyar el proyecto (botón opcional)
+
+`SUPPORT_URL` en `webapp/app.js` muestra un botón ♥ en la cabecera con ese enlace (Ko-fi, Buy Me a Coffee,
+PayPal.me, Mercado Pago, GitHub Sponsors…). Vacío, el botón no aparece. Pokémon es propiedad intelectual de
+terceros; pedir donaciones es menos problemático que vender o poner anuncios, pero no está exento de riesgo.
+
 ## Datos y actualización
 
 - La fuente es el repositorio de PvPoke (licencia MIT): `gamemaster.json` y `rankings/<copa>/<rol>/rankings-<pc>.json`.

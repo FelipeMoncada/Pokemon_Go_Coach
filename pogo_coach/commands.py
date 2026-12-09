@@ -47,6 +47,28 @@ def _pct(x: float) -> str:
     return f"{100 * x:.0f} %"
 
 
+_ROLE_ES = {"lead": "lead", "switch": "switch", "closer": "closer"}
+
+
+def _team_block(i: int, t: dict[str, Any]) -> list[str]:
+    m = t["metrics"]
+    names = ", ".join(x["speciesId"] + ("*" if x.get("seed") else "") for x in t["members"])
+    out = [f"{i}) {names}",
+           f"   cobertura {_pct(m['coverage'])}, doble {_pct(m['robustCoverage'])}"
+           + (f", triple {_pct(m['tripleCoverage'])}" if "tripleCoverage" in m else "") + f", puntuación {m['teamScore']}"]
+    if t.get("roles"):
+        out.append("   roles: " + ", ".join(f"{k} {v['speciesId']}" for k, v in t["roles"].items()))
+    for x in t["members"]:
+        if not x.get("seed"):
+            out.append(f"   · {x['name']}: {x['fastMove']} | {', '.join(x['chargedMoves'])}"
+                       + (f" (#{x['metaRank']} PvPoke)" if x.get("metaRank") else ""))
+    if t.get("uncovered"):
+        out.append("   sin respuesta: " + ", ".join(f"{u['opponent']} ({u['bestRating']})" for u in t["uncovered"][:4]))
+    if t.get("bestTrios"):
+        out.append("   mejor trío: " + ", ".join(t["bestTrios"][0]["members"]))
+    return out
+
+
 def render(tool: str, r: dict[str, Any]) -> str:
     if "error" in r:
         return f"Error: {r['error']}"
@@ -118,6 +140,49 @@ def render(tool: str, r: dict[str, Any]) -> str:
             L.append(f"Principales counters: {', '.join(m['opponent'] for m in pv['topCounters'] or [])}")
         else:
             L.append("Sin entrada en el ranking de PvPoke para este formato.")
+    elif tool == "build_team":
+        L.append(f"Equipos construidos para {r['format']} a partir de {', '.join(r['seeds'])} "
+                 f"({r['candidatesEvaluated']} candidatos del ranking de PvPoke, meta top {r['metaSize']}):")
+        for w in r["warnings"]:
+            L.append(f"  ⚠ {w}")
+        for i, t in enumerate(r["teams"], 1):
+            L += _team_block(i, t)
+        L.append("Criterio: cobertura > cobertura doble (> triple con 6) > puntuación de equipo. Ver README.")
+    elif tool == "practice_teams":
+        L.append(f"Tríos para practicar en {r['format']} con tu equipo ({', '.join(r['source'])}):")
+        if r["notInFormat"]:
+            L.append("  No legales en ese formato: " + ", ".join(r["notInFormat"]))
+        for i, t in enumerate(r["practiceTeams"], 1):
+            L += _team_block(i, t)
+        L.append(r["note"])
+    elif tool == "improve_team":
+        c = r["current"]
+        L.append(f"Equipo actual en {r['format']}: cobertura {_pct(c['coverage'])}, doble {_pct(c['robustCoverage'])}"
+                 + (f", triple {_pct(c['tripleCoverage'])}" if "tripleCoverage" in c else "") + f", puntuación {c['teamScore']}")
+        for w in r["warnings"]:
+            L.append(f"  ⚠ {w}")
+        L.append("Aporte de cada miembro (cuánto empeora el equipo si lo quitas), de menor a mayor:")
+        for m in r["members"]:
+            k = m["contribution"]
+            L.append(f"- {m['member']}: cobertura {k['coverage']:+.3f}, doble {k['robustCoverage']:+.3f}, puntuación {k['teamScore']:+d}")
+            for x in m["replacements"]:
+                L.append(f"    → {x['name']} (#{x['metaRank']}, {x['fastMove']} | {', '.join(x['chargedMoves'])}): "
+                         f"cobertura {x['deltaCoverage']:+.3f}, doble {x['deltaRobust']:+.3f}, puntuación {x['deltaTeamScore']:+d}")
+            if not m["replacements"]:
+                L.append("    → ningún candidato lo mejora")
+        b = r["recommendedSwap"]
+        L.append(f"Cambio recomendado: sacar {b['out']} y meter {b['in']} (cobertura {b['deltaCoverage']:+.3f}, "
+                 f"doble {b['deltaRobust']:+.3f}, puntuación {b['deltaTeamScore']:+d})." if b else
+                 "Ningún cambio individual mejora el equipo con estos criterios.")
+    elif tool == "team_report":
+        L.append(f"Fortalezas y debilidades en {r['format']} (meta top {r['metaSize']}):")
+        L.append("FORTALEZAS")
+        L += [f"+ {x}" for x in r["strengths"]]
+        L.append("DEBILIDADES")
+        L += [f"- {x}" for x in r["weaknesses"]]
+        if r.get("roles"):
+            L.append("Roles sugeridos (puntuaciones de rol de PvPoke): " + ", ".join(
+                f"{_ROLE_ES[k]} {v['speciesId']} ({v['pvpokeRoleScore']})" for k, v in r["roles"].items()))
     elif tool == "list_formats":
         for f in r["formats"]:
             L.append(f"{f['key']:<28} {f['title']}  (PC {f['cp']}, equipo {f['teamSize']})")

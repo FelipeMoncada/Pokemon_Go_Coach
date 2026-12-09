@@ -1,0 +1,333 @@
+"""Construcción y corrección de equipos.
+
+Fuentes y criterios (explícitos para poder discutirlos):
+
+* Candidatos: los primeros N del ranking de PvPoke del formato (legales en la copa), con el
+  set de ataques recomendado por PvPoke.
+* Rivales (meta): los primeros M del mismo ranking, ponderados por su puntuación de PvPoke.
+* Enfrentamientos: rating de nuestro simulador promediado en los escenarios 0-0, 1-1 y 2-2.
+* Objetivo de un equipo, en orden lexicográfico: (1) cobertura (fracción ponderada del meta a
+  la que al menos un miembro gana), (2) cobertura doble (al menos dos miembros ganan, es decir,
+  el equipo no depende de un único Pokémon), (3) solo en equipos de más de 3 (Play! Pokémon):
+  cobertura triple, porque con 6 Pokémon las dos primeras se saturan casi siempre en 100 % y
+  dejan de discriminar, (4) puntuación de equipo (media ponderada del mejor rating del equipo
+  contra cada rival).
+* Roles en GBL (lead, switch, closer): asignación que maximiza la suma de las puntuaciones de
+  rol de PvPoke (``scores`` = leads, closers, switches, chargers, attackers, consistency).
+* Nunca se repite un número de Pokédex (obligatorio en Play! Pokémon; en GBL evita equipos
+  redundantes).
+"""
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass
+from typing import Any
+
+from .analysis import (DEFAULT_SCENARIOS, Format, MetaEntry, analyze_team, avg_rating, get_meta,
+                       legality_warnings, team_metrics, type_profile)
+from .battle import Build
+from .gamemaster import GameMaster
+
+ROLE_INDEX = {"lead": 0, "closer": 1, "switch": 2}
+ROLE_ES = {"lead": "abridor (lead)", "switch": "cambio (switch)", "closer": "cierre (closer)"}
+
+
+@dataclass
+class _Row:
+    build: Build
+    ratings: list[int]          # contra cada rival del meta
+    meta_rank: int | None = None
+
+
+class _Pool:
+    """Precalcula los ratings de miembros y candidatos contra el meta una sola vez."""
+
+    def __init__(self, gm: GameMaster, fmt: Format, n_meta: int, n_candidates: int,
+                 scenarios: tuple[str, ...] = DEFAULT_SCENARIOS):
+        self.gm, self.fmt, self.scenarios = gm, fmt, scenarios
+        self.meta_obj = get_meta(gm, fmt)
+        self.meta: list[MetaEntry] = self.meta_obj.entries(n_meta)
+        self.w = [e.score for e in self.meta]
+        self.wsum = sum(self.w) or 1.0
+        self._cands: list[_Row] | None = None
+        self.n_candidates = n_candidates
+
+    def row(self, b: Build, rank: int | None = None) -> _Row:
+        return _Row(b, [avg_rating(b, e.build, self.scenarios) for e in self.meta], rank)
+
+    def candidates(self, exclude_dex: set[int]) -> list[_Row]:
+        if self._cands is None:
+            self._cands = []
+            for e in self.meta_obj.entries(self.n_candidates):
+                if self.gm.cup_allows(e.build.species, self.fmt.cup, self.fmt.cp)[0]:
+                    self._cands.append(self.row(e.build, e.rank))
+        return [c for c in self._cands if c.build.species.dex not in exclude_dex]
+
+    def score(self, rows: list[_Row]) -> tuple[float, ...]:
+        """(cobertura, cobertura doble[, cobertura triple], puntuación de equipo); comparable como tupla."""
+        cov = rob = tri = ts = 0.0
+        for j, w in enumerate(self.w):
+            col = [r.ratings[j] for r in rows]
+            wins = sum(x > 500 for x in col)
+            cov += w * (wins >= 1)
+            rob += w * (wins >= 2)
+            tri += w * (wins >= 3)
+            ts += w * max(col)
+        if len(rows) > 3:
+            return (round(cov / self.wsum, 3), round(rob / self.wsum, 3), round(tri / self.wsum, 3),
+                    round(ts / self.wsum, 1))
+        return (round(cov / self.wsum, 3), round(rob / self.wsum, 3), round(ts / self.wsum, 1))
+
+    def role_scores(self, sid: str) -> list[float]:
+        r = self.meta_obj.by_id.get(sid)
+        return list(r.get("scores", [])) if r else []
+
+
+def _metrics_dict(s: tuple[float, ...]) -> dict[str, float]:
+    d = {"coverage": s[0], "robustCoverage": s[1], "teamScore": round(s[-1])}
+    if len(s) == 4:
+        d["tripleCoverage"] = s[2]
+    return d
+
+
+def assign_roles(pool: _Pool, builds: list[Build]) -> dict[str, Any] | None:
+    """Asigna lead/switch/closer a un trío maximizando las puntuaciones de rol de PvPoke."""
+    if len(builds) != 3:
+        return None
+    best, best_val = None, -1.0
+    for perm in itertools.permutations(builds):
+        val = 0.0
+        for role, b in zip(("lead", "switch", "closer"), perm):
+            sc = pool.role_scores(b.species.species_id)
+            val += sc[ROLE_INDEX[role]] if len(sc) > ROLE_INDEX[role] else 0.0
+        if val > best_val:
+            best, best_val = perm, val
+    out = {}
+    for role, b in zip(("lead", "switch", "closer"), best):
+        sc = pool.role_scores(b.species.species_id)
+        out[role] = {"speciesId": b.species.species_id, "name": b.species.name,
+                     "pvpokeRoleScore": sc[ROLE_INDEX[role]] if len(sc) > ROLE_INDEX[role] else None}
+    return out
+
+
+def _team_summary(pool: _Pool, rows: list[_Row], seeds: set[str]) -> dict[str, Any]:
+    s = pool.score(rows)
+    threats = []
+    for j, e in enumerate(pool.meta):
+        best = max(r.ratings[j] for r in rows)
+        if best <= 500:
+            threats.append((e.score * (600 - best), e.build.species.species_id, best))
+    threats.sort(reverse=True)
+    out = {
+        "members": [{"speciesId": r.build.species.species_id, "name": r.build.species.name,
+                     "fastMove": r.build.fast.move_id, "chargedMoves": [m.move_id for m in r.build.charged],
+                     "metaRank": r.meta_rank, "seed": r.build.species.species_id in seeds} for r in rows],
+        "metrics": _metrics_dict(s),
+        "uncovered": [{"opponent": sid, "bestRating": best} for _, sid, best in threats[:5]],
+        "typeProfile": {k: v for k, v in type_profile([r.build for r in rows]).items() if k != "defensive"},
+    }
+    if pool.fmt.team_size == 3 and len(rows) == 3:
+        out["roles"] = assign_roles(pool, [r.build for r in rows])
+    return out
+
+
+def _search(pool: _Pool, seeds: list[_Row], cands: list[_Row], k: int, beam: int = 8,
+            exhaustive_limit: int = 6000) -> list[list[_Row]]:
+    """Mejores combinaciones de k candidatos (distinto número de Pokédex) que completan las semillas."""
+    def ok(combo):
+        dex = [c.build.species.dex for c in combo]
+        return len(dex) == len(set(dex))
+
+    n = len(cands)
+    total = 1
+    for i in range(k):
+        total = total * (n - i) // (i + 1)
+    if total <= exhaustive_limit:
+        scored = [(pool.score(seeds + list(c)), list(c)) for c in itertools.combinations(cands, k) if ok(c)]
+    else:
+        # búsqueda en haz + mejora local por intercambios
+        states: list[list[_Row]] = [[]]
+        for _ in range(k):
+            nxt: dict[frozenset, tuple] = {}
+            for st in states:
+                used = {c.build.species.dex for c in st}
+                for c in cands:
+                    if c.build.species.dex in used:
+                        continue
+                    combo = st + [c]
+                    key = frozenset(x.build.species.species_id for x in combo)
+                    if key not in nxt:
+                        nxt[key] = (pool.score(seeds + combo), combo)
+            states = [c for _, c in sorted(nxt.values(), key=lambda x: x[0], reverse=True)[:beam]]
+        scored = [(pool.score(seeds + st), st) for st in states]  # alternativas aunque la mejora local converja
+        for st in states:
+            best = (pool.score(seeds + st), st)
+            improved = True
+            while improved:
+                improved = False
+                for i in range(len(best[1])):
+                    used = {c.build.species.dex for j, c in enumerate(best[1]) if j != i}
+                    for c in cands:
+                        if c.build.species.dex in used or c in best[1]:
+                            continue
+                        trial = best[1][:i] + [c] + best[1][i + 1:]
+                        s = pool.score(seeds + trial)
+                        if s > best[0]:
+                            best, improved = (s, trial), True
+            scored.append(best)
+    scored.sort(key=lambda x: x[0], reverse=True)
+    out, seen = [], set()
+    for _, combo in scored:
+        key = frozenset(c.build.species.species_id for c in combo)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(combo)
+    return out
+
+
+def build_team(gm: GameMaster, fmt: Format, seeds: list[Build], alternatives: int = 3, n_candidates: int = 80,
+               n_meta: int = 50) -> dict[str, Any]:
+    size = fmt.team_size
+    if not seeds:
+        raise ValueError("Indica al menos un Pokémon como base.")
+    if len(seeds) >= size:
+        raise ValueError(f"El formato {fmt.key} usa equipos de {size}; con {len(seeds)} ya está completo "
+                         "(usa el análisis o las correcciones).")
+    dex = [s.species.dex for s in seeds]
+    if len(dex) != len(set(dex)):
+        raise ValueError("Hay Pokémon base con el mismo número de Pokédex.")
+    pool = _Pool(gm, fmt, n_meta, n_candidates)
+    seed_rows = [pool.row(s, next((e.rank for e in pool.meta if e.build.species.species_id == s.species.species_id), None))
+                 for s in seeds]
+    cands = pool.candidates(set(dex))
+    k = size - len(seeds)
+    combos = _search(pool, seed_rows, cands, k)
+    seed_ids = {s.species.species_id for s in seeds}
+    teams = [_team_summary(pool, seed_rows + c, seed_ids) for c in combos[:max(1, alternatives)]]
+    if size > 3:
+        for t, c in zip(teams, combos):
+            rows = seed_rows + c
+            trios = sorted(((pool.score(list(tr)), [r.build.species.species_id for r in tr])
+                            for tr in itertools.combinations(rows, 3)), reverse=True)[:3]
+            t["bestTrios"] = [{"members": m, **_metrics_dict(s)} for s, m in trios]
+    return {"format": fmt.key, "seeds": [s.species.species_id for s in seeds], "teams": teams,
+            "candidatesEvaluated": len(cands), "metaSize": len(pool.meta),
+            "warnings": legality_warnings(gm, fmt, seeds)}
+
+
+def improve_team(gm: GameMaster, fmt: Format, members: list[Build], n_candidates: int = 80, n_meta: int = 50,
+                 top: int = 3) -> dict[str, Any]:
+    """Qué miembro aporta menos y por quién conviene cambiarlo."""
+    if len(members) < 2:
+        raise ValueError("Se necesitan al menos 2 Pokémon para proponer cambios.")
+    pool = _Pool(gm, fmt, n_meta, n_candidates)
+    rows = [pool.row(m) for m in members]
+    base = pool.score(rows)
+    per_member = []
+    for i, r in enumerate(rows):
+        rest = rows[:i] + rows[i + 1:]
+        without = pool.score(rest)
+        used = {x.build.species.dex for x in rest}
+        options = []
+        for c in pool.candidates(used):
+            if c.build.species.species_id == r.build.species.species_id:
+                continue
+            s = pool.score(rest + [c])
+            if s > base:
+                options.append((s, c))
+        options.sort(key=lambda x: x[0], reverse=True)
+        per_member.append({
+            "member": r.build.species.species_id,
+            "contribution": {"coverage": round(base[0] - without[0], 3), "robustCoverage": round(base[1] - without[1], 3),
+                             "teamScore": round(base[-1] - without[-1])},
+            "replacements": [{"speciesId": c.build.species.species_id, "name": c.build.species.name,
+                              "fastMove": c.build.fast.move_id, "chargedMoves": [m.move_id for m in c.build.charged],
+                              "metaRank": c.meta_rank, **_metrics_dict(s),
+                              "deltaCoverage": round(s[0] - base[0], 3), "deltaRobust": round(s[1] - base[1], 3),
+                              "deltaTeamScore": round(s[-1] - base[-1])} for s, c in options[:top]],
+        })
+    per_member.sort(key=lambda m: (m["contribution"]["coverage"], m["contribution"]["robustCoverage"],
+                                   m["contribution"]["teamScore"]))
+    best_swap = None
+    for m in per_member:
+        if m["replacements"]:
+            r0 = m["replacements"][0]
+            key = (r0["coverage"], r0["robustCoverage"], r0["teamScore"])
+            if best_swap is None or key > best_swap[0]:
+                best_swap = (key, {"out": m["member"], "in": r0["speciesId"], **{k: r0[k] for k in (
+                    "coverage", "robustCoverage", "teamScore", "deltaCoverage", "deltaRobust", "deltaTeamScore")}})
+    return {"format": fmt.key, "current": _metrics_dict(base), "members": per_member,
+            "recommendedSwap": best_swap[1] if best_swap else None, "metaSize": len(pool.meta),
+            "warnings": legality_warnings(gm, fmt, members)}
+
+
+def team_report(gm: GameMaster, fmt: Format, members: list[Build], n_meta: int = 50) -> dict[str, Any]:
+    """Fortalezas y debilidades, con el dato que respalda cada afirmación."""
+    a = analyze_team(gm, fmt, members, n_meta=n_meta)
+    meta = get_meta(gm, fmt).entries(n_meta)
+    by_scen = {s: team_metrics(members, meta, (s,)) for s in DEFAULT_SCENARIOS}
+    strengths: list[str] = []
+    weaknesses: list[str] = []
+    m = a["metrics"]
+    strengths.append(f"Gana con al menos un miembro al {m['coverage']:.0%} del meta ponderado "
+                     f"(top {a['metaSize']}); con dos o más, al {m['robustCoverage']:.0%}.")
+    best = max(a["members"], key=lambda x: x["avgRating"])
+    strengths.append(f"Miembro más sólido: {best['pokemon']['name']} (rating medio {best['avgRating']}, "
+                     f"gana a {best['winsVsMeta']}/{a['metaSize']}).")
+    tp = type_profile(members)
+    resisted = [t for t, v in tp["defensive"].items() if sum(x < 1 for x in v) >= 2 and not any(x > 1 for x in v)]
+    if resisted:
+        strengths.append("Tipos que el equipo absorbe bien (≥2 resisten, ninguno débil): " + ", ".join(resisted) + ".")
+    M = [[avg_rating(b, e.build) for e in meta] for b in members]
+    double = [e.build.species.name for j, e in enumerate(meta[:15]) if sum(M[i][j] > 500 for i in range(len(members))) >= 2]
+    if double:
+        strengths.append("Del top 15 del meta, tiene doble respuesta contra: " + ", ".join(double) + ".")
+
+    zero = [t for t in a["threats"] if t["membersThatWin"] == 0]
+    if zero:
+        weaknesses.append("Sin respuesta (ningún miembro gana): " + ", ".join(
+            f"{t['name']} (#{t['metaRank']}, mejor {t['bestRating']})" for t in zero[:6]) + ".")
+    single = [t for t in a["threats"] if t["membersThatWin"] == 1 and t["metaRank"] <= 25]
+    if single:
+        weaknesses.append("Dependencia de un solo miembro: " + ", ".join(
+            f"{t['name']} solo lo gana {t['bestAnswer']}" for t in single[:5]) + ".")
+    if tp["sharedWeaknesses"]:
+        weaknesses.append("Debilidades compartidas (≥2 débiles y nadie resiste): " + ", ".join(tp["sharedWeaknesses"]) + ".")
+    if tp["unresistedTypes"]:
+        weaknesses.append("Tipos que nadie resiste: " + ", ".join(tp["unresistedTypes"]) + ".")
+    c0, c2 = by_scen["0-0"]["coverage"], by_scen["2-2"]["coverage"]
+    if abs(c0 - c2) >= 0.1:
+        better = "con escudos (2-2)" if c2 > c0 else "sin escudos (0-0)"
+        weaknesses.append(f"Sensible a los escudos: cobertura 0-0 = {c0:.0%}, 2-2 = {c2:.0%}; rinde mejor {better}.")
+    for w in a["warnings"]:
+        weaknesses.append("Legalidad: " + w)
+    roles = None
+    if fmt.team_size == 3 and len(members) == 3:
+        roles = assign_roles(_Pool(gm, fmt, n_meta, 0), members)
+    return {"format": fmt.key, "metrics": m, "byShieldScenario": by_scen, "strengths": strengths,
+            "weaknesses": weaknesses or ["No se detectaron carencias con estos criterios."], "roles": roles,
+            "metaSize": a["metaSize"]}
+
+
+def practice_from_pp(gm: GameMaster, pp_members: list[Build], gbl_fmt: Format, top: int = 3,
+                     n_meta: int = 50) -> dict[str, Any]:
+    """Tríos para practicar en GBL con los Pokémon de un equipo de Play! Pokémon (misma liga de 1500 PC)."""
+    if len(pp_members) < 3:
+        raise ValueError("Se necesitan al menos 3 Pokémon.")
+    pool = _Pool(gm, gbl_fmt, n_meta, 0)
+    rows, illegal = [], []
+    for b in pp_members:
+        if gm.cup_allows(b.species, gbl_fmt.cup, gbl_fmt.cp)[0]:
+            rows.append(pool.row(b))
+        else:
+            illegal.append(b.species.species_id)
+    trios = sorted(((pool.score(list(t)), list(t)) for t in itertools.combinations(rows, 3)),
+                   key=lambda x: x[0], reverse=True)
+    out = []
+    for s, t in trios[:top]:
+        summ = _team_summary(pool, t, set())
+        out.append(summ)
+    return {"format": gbl_fmt.key, "source": [b.species.species_id for b in pp_members], "practiceTeams": out,
+            "notInFormat": illegal, "metaSize": len(pool.meta),
+            "note": "En GBL no ves el equipo rival antes de empezar (en Play! Pokémon sí): el lead pesa más."}

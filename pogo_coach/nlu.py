@@ -152,6 +152,10 @@ def extract_pokemon(tb: Toolbox, text: str) -> tuple[list[str], list[int], list[
     return [s for _, s in found], [p for p, _ in found], unknown, corrections
 
 
+def size_of(fmt: str) -> int:
+    return 6 if fmt.startswith("pp-") else 3
+
+
 def parse(tb: Toolbox, text: str) -> Parsed:
     t = _norm(text)
     fmt, explicit = detect_format(tb.list_formats()["formats"], t)
@@ -196,6 +200,21 @@ def parse(tb: Toolbox, text: str) -> Parsed:
     elif p.split_at is not None or (_has(t, "que 3 llevo", "que tres llevo", "cuales llevo", "llevar", "team preview",
                                          "preview") and n >= 6):
         p.intent = "preview"
+    elif n >= 3 and (_has(t, "practic", "entren") or (_has(t, "gbl", "battle league", "liga de combate")
+                                                     and _has(t, "play pokemon", "play! pokemon", "torneo", "campeonato"))):
+        p.intent = "practice"
+    elif n >= 2 and _has(t, "sustitu", "reemplaz", "a quien saco", "quien sobra", "a quien cambio", "que cambio",
+                         "que cambiaria", "cambiar a", "mejorar", "mejora mi", "mejoro", "corrig", "correccion",
+                         "carencia", "que le falta", "que me falta"):
+        p.intent = "improve"
+    elif n >= 1 and (_has(t, "fortalez", "puntos fuertes", "puntos debiles", "pros y contras", "evalua", "evaluacion")
+                     or (n >= 2 and _has(t, "debilidades"))):
+        p.intent = "report"
+    elif 1 <= n < size_of(fmt) and _has(t, "arma", "armar", "construy", "construir", "crea un equipo", "crear un equipo",
+                                         "crea equipo", "hazme", "haz un equipo", "genera", "equipo alrededor",
+                                         "equipo en torno", "basado en", "a partir de", "complet", "equipo con",
+                                         "equipo para"):
+        p.intent = "build"
     elif n == 0:
         if _has(t, "top", "ranking", "mejores", "meta", "rankeados", "lista", "quien domina", "fuertes"):
             p.intent = "top"
@@ -204,7 +223,7 @@ def parse(tb: Toolbox, text: str) -> Parsed:
     elif _has(t, "counter", "contrarrest", "como le gano", "como gano", "como venzo", "como vencer", "le gana a",
               "le ganan", "quien le gana", "que le gana", "que gana a", "derrotar", "amenaza para") and n == 1:
         p.intent = "counters"
-    elif _has(t, "sugier", "sugerencia", "complet", "tercer", "que agrego", "que anado", "que meto", "falta",
+    elif _has(t, "sugier", "sugerencia", "tercer", "que agrego", "que anado", "que meto", "falta",
               "recomienda", "acompan", "con quien", "pareja", "socio", "cuarto", "quinto", "sexto") \
             and n < (6 if fmt.startswith("pp-") else 3):
         p.intent = "suggest"
@@ -224,6 +243,11 @@ EXAMPLES = """Puedo responder sin IA a preguntas como estas (escribe los nombres
   • mejores leads de Ultra Ball
   • analiza mi equipo: Medicham, Azumarill, Registeel
   • tengo Medicham y Azumarill, ¿qué tercero me conviene?
+  • arma un equipo con Medicham (o con dos o tres Pokémon base)
+  • torneo Play! Pokémon: arma un equipo con Medicham y Azumarill
+  • fortalezas y debilidades de Medicham, Azumarill, Registeel
+  • ¿a quién sustituyo en Medicham, Azumarill, Registeel?
+  • tríos para practicar en GBL con mi equipo de torneo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire
   • ¿quién gana Stunfisk de Galar vs Azumarill con 1 escudo?
   • counters de Clefable en Super Ball
   • info de Swampert oscuro
@@ -235,7 +259,9 @@ Para conversar libremente (explicaciones, estrategia) configura una IA en Ajuste
 
 def _describe(p: Parsed, tb: Toolbox) -> str:
     names = {"top": "ranking", "info": "ficha", "sim": "combate 1v1", "counters": "counters", "team": "análisis de equipo",
-             "suggest": "sugerir miembros", "preview": "qué 3 llevar", "formats": "formatos", "help": "ayuda"}
+             "suggest": "sugerir miembros", "preview": "qué 3 llevar", "formats": "formatos", "help": "ayuda",
+             "build": "construir equipo", "improve": "sustituciones", "report": "fortalezas y debilidades",
+             "practice": "tríos de práctica para GBL"}
     parts = [f"Entendí: {names[p.intent]}"]
     if p.intent not in ("formats", "help"):
         parts.append(f"formato {p.fmt}" + ("" if p.fmt_explicit else " (por defecto)"))
@@ -278,6 +304,17 @@ def answer(tb: Toolbox, text: str) -> str:
     if p.intent == "suggest":
         return head + "\n\n" + render("suggest_team_members", tb.call("suggest_team_members",
                                                                       {"team": p.pokemon, "format": fmt}))
+    if p.intent == "build":
+        return head + "\n\n" + render("build_team", tb.call("build_team", {"seeds": p.pokemon, "format": fmt}))
+    if p.intent == "improve":
+        return head + "\n\n" + render("improve_team", tb.call("improve_team", {"team": p.pokemon[:6], "format": fmt}))
+    if p.intent == "report":
+        return head + "\n\n" + render("team_report", tb.call("team_report", {"team": p.pokemon[:6], "format": fmt}))
+    if p.intent == "practice":
+        gbl = fmt if not fmt.startswith("pp-") and fmt.endswith(("great", ":1500")) else "gbl-great"
+        head = head.replace(f"formato {p.fmt}", f"formato {gbl}")
+        return head + "\n\n" + render("practice_teams", tb.call("practice_teams", {"pp_team": p.pokemon[:6],
+                                                                                     "gbl_format": gbl}))
     if p.intent == "team":
         return head + "\n\n" + render("analyze_team", tb.call("analyze_team", {"team": p.pokemon[:6], "format": fmt}))
     if p.intent == "preview":

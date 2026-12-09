@@ -213,6 +213,31 @@ class Toolbox:
             raise ToolError("Se necesitan al menos 3 Pokémon por lado.")
         return team_preview_pick(self.gm, mine, theirs)
 
+    def build_team(self, seeds: list[dict | str], format: str | None = None, alternatives: int = 3) -> dict[str, Any]:
+        from .teambuilder import build_team
+        fmt = self._fmt(format)
+        return build_team(self.gm, fmt, [self._build(fmt, s) for s in seeds], alternatives=max(1, min(int(alternatives), 5)))
+
+    def improve_team(self, team: list[dict | str], format: str | None = None) -> dict[str, Any]:
+        from .teambuilder import improve_team
+        fmt = self._fmt(format)
+        return improve_team(self.gm, fmt, [self._build(fmt, s) for s in team])
+
+    def team_report(self, team: list[dict | str], format: str | None = None) -> dict[str, Any]:
+        from .teambuilder import team_report
+        fmt = self._fmt(format)
+        if not team:
+            raise ToolError("El equipo está vacío.")
+        return team_report(self.gm, fmt, [self._build(fmt, s) for s in team])
+
+    def practice_teams(self, pp_team: list[dict | str], gbl_format: str | None = "gbl-great") -> dict[str, Any]:
+        from .teambuilder import practice_from_pp
+        pp = self._fmt("pp-championship")
+        gbl = self._fmt(gbl_format or "gbl-great")
+        if gbl.team_size != 3:
+            raise ToolError("El formato de práctica debe ser de GBL (equipos de 3).")
+        return practice_from_pp(self.gm, [self._build(pp, s) for s in pp_team], gbl)
+
     # --- registro ---------------------------------------------------------------
     def registry(self) -> dict[str, Callable[..., dict[str, Any]]]:
         return {name: getattr(self, name) for name in TOOL_SCHEMAS}
@@ -288,6 +313,23 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
     "find_counters": {"description": "Mejores counters del meta contra un Pokémon objetivo.",
                       "parameters": {"type": "object", "properties": {
                           "target": _POKEMON_SPEC, "format": _FORMAT, "top": {"type": "integer"}}, "required": ["target"]}},
+    "build_team": {"description": "Construye equipos completos (3 en GBL, 6 en Play! Pokémon) a partir de 1 o más Pokémon base, "
+                                  "con candidatos y pesos del ranking de PvPoke y roles lead/switch/closer en GBL.",
+                   "parameters": {"type": "object", "properties": {
+                       "seeds": {"type": "array", "items": _POKEMON_SPEC}, "format": _FORMAT,
+                       "alternatives": {"type": "integer", "description": "cuántas alternativas (1-5)"}},
+                       "required": ["seeds"]}},
+    "improve_team": {"description": "Indica qué miembro aporta menos al equipo y por cuál conviene sustituirlo (con el cambio en cobertura).",
+                     "parameters": {"type": "object", "properties": {
+                         "team": {"type": "array", "items": _POKEMON_SPEC}, "format": _FORMAT}, "required": ["team"]}},
+    "team_report": {"description": "Fortalezas y debilidades de un equipo, cada una con su dato: amenazas sin respuesta, "
+                                   "dependencias de un solo miembro, tipos, sensibilidad a escudos y roles.",
+                    "parameters": {"type": "object", "properties": {
+                        "team": {"type": "array", "items": _POKEMON_SPEC}, "format": _FORMAT}, "required": ["team"]}},
+    "practice_teams": {"description": "A partir de un equipo de Play! Pokémon (hasta 6), los mejores tríos para practicar en GBL, con roles.",
+                       "parameters": {"type": "object", "properties": {
+                           "pp_team": {"type": "array", "items": _POKEMON_SPEC},
+                           "gbl_format": {"type": "string", "description": "por defecto gbl-great"}}, "required": ["pp_team"]}},
     "team_preview": {"description": "Play! Pokémon: dado mi equipo de 6 y el del rival (listas abiertas), recomienda qué 3 llevar.",
                      "parameters": {"type": "object", "properties": {
                          "my_team": {"type": "array", "items": _POKEMON_SPEC},

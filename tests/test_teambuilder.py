@@ -1,0 +1,100 @@
+import pytest
+
+from pogo_coach.analysis import get_meta, resolve_format
+from pogo_coach.nlu import parse
+from pogo_coach import teambuilder as tbm
+from pogo_coach.tools import Toolbox
+
+
+@pytest.fixture(scope="module")
+def tb(gm):
+    return Toolbox(gm)
+
+
+def _b(gm, fmt, name):
+    return get_meta(gm, fmt).build_for(gm.find_species(name))
+
+
+def test_build_gbl_from_one_seed(gm):
+    g = resolve_format(gm, "gbl-great")
+    r = tbm.build_team(gm, g, [_b(gm, g, "Medicham")])
+    assert len(r["teams"]) == 3
+    for t in r["teams"]:
+        ids = [m["speciesId"] for m in t["members"]]
+        assert len(ids) == 3 and ids[0] == "medicham"
+        dex = [gm.species[i].dex for i in ids]
+        assert len(set(dex)) == 3                                  # sin números de Pokédex repetidos
+        assert set(t["roles"]) == {"lead", "switch", "closer"}
+        assert {v["speciesId"] for v in t["roles"].values()} == set(ids)
+    keys = [(t["metrics"]["coverage"], t["metrics"]["robustCoverage"]) for t in r["teams"]]
+    assert keys == sorted(keys, reverse=True)
+
+
+def test_build_gbl_is_optimal_for_two_seeds(gm):
+    """Con 2 semillas la búsqueda es exhaustiva: ningún candidato da mejor objetivo que el primero."""
+    g = resolve_format(gm, "gbl-great")
+    seeds = [_b(gm, g, "Medicham"), _b(gm, g, "Azumarill")]
+    r = tbm.build_team(gm, g, seeds)
+    pool = tbm._Pool(gm, g, 50, 80)
+    rows = [pool.row(s) for s in seeds]
+    best = max(pool.score(rows + [c]) for c in pool.candidates({s.species.dex for s in seeds}))
+    m = r["teams"][0]["metrics"]
+    assert (m["coverage"], m["robustCoverage"]) == best[:2]
+
+
+def test_build_pp_team_of_six(gm):
+    pp = resolve_format(gm, "pp-championship")
+    r = tbm.build_team(gm, pp, [_b(gm, pp, "Medicham"), _b(gm, pp, "Azumarill")], alternatives=2)
+    t = r["teams"][0]
+    assert len(t["members"]) == 6 and "tripleCoverage" in t["metrics"] and t["bestTrios"]
+    assert len({gm.species[m["speciesId"]].dex for m in t["members"]}) == 6
+
+
+def test_build_rejects_full_team(gm):
+    g = resolve_format(gm, "gbl-great")
+    with pytest.raises(ValueError):
+        tbm.build_team(gm, g, [_b(gm, g, n) for n in ("Medicham", "Azumarill", "Registeel")])
+
+
+def test_improve_team(gm):
+    g = resolve_format(gm, "gbl-great")
+    r = tbm.improve_team(gm, g, [_b(gm, g, n) for n in ("Medicham", "Azumarill", "Registeel")])
+    assert len(r["members"]) == 3
+    if r["recommendedSwap"]:
+        sw = r["recommendedSwap"]
+        cur = r["current"]
+        assert (sw["coverage"], sw["robustCoverage"], sw["teamScore"]) > (cur["coverage"], cur["robustCoverage"], cur["teamScore"])
+
+
+def test_report_and_practice(gm):
+    g = resolve_format(gm, "gbl-great")
+    pp = resolve_format(gm, "pp-championship")
+    rep = tbm.team_report(gm, g, [_b(gm, g, n) for n in ("Medicham", "Azumarill", "Registeel")])
+    assert rep["strengths"] and rep["weaknesses"] and rep["roles"]
+    six = [_b(gm, pp, n) for n in ("Medicham", "Azumarill", "Registeel", "Lickitung", "Altaria", "Quagsire")]
+    pr = tbm.practice_from_pp(gm, six, g)
+    assert len(pr["practiceTeams"]) == 3
+    src = {b.species.species_id for b in six}
+    for t in pr["practiceTeams"]:
+        assert {m["speciesId"] for m in t["members"]} <= src
+
+
+@pytest.mark.parametrize("q,intent", [
+    ("arma un equipo con Medicham", "build"),
+    ("torneo Play! Pokémon: arma un equipo con Medicham y Azumarill", "build"),
+    ("fortalezas y debilidades de Medicham, Azumarill, Registeel", "report"),
+    ("¿a quién sustituyo en Medicham, Azumarill, Registeel?", "improve"),
+    ("¿qué carencias tiene mi equipo Medicham, Azumarill, Registeel?", "improve"),
+    ("tríos para practicar en GBL con mi equipo de torneo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire",
+     "practice"),
+    ("analiza mi equipo con Medicham, Azumarill, Registeel", "team"),
+    ("¿a qué es débil Swampert?", "info"),
+])
+def test_new_intents(tb, q, intent):
+    assert parse(tb, q).intent == intent
+
+
+def test_tools_registered(tb):
+    for name in ("build_team", "improve_team", "team_report", "practice_teams"):
+        assert name in tb.registry()
+    assert "error" not in tb.call("build_team", {"seeds": ["Medicham"], "format": "gbl-great", "alternatives": 1})

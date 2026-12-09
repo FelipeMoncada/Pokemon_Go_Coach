@@ -10,6 +10,10 @@ const PROVIDERS = {
   gemini: { model: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey",
           hint: "Plan gratuito de Google AI Studio (sin saldo, con límites). Crea la clave en aistudio.google.com/apikey." },
 };
+// Enlace de apoyo (donaciones). Vacío = el botón no aparece. Ver README, sección «Apoyar el proyecto».
+const SUPPORT_URL = "";
+const SUPPORT_LABEL = "Apoyar el proyecto";
+
 const LS = {
   provider: "pogo.provider",
   key: (p) => "pogo.key." + p, model: (p) => "pogo.model." + p, models: (p) => "pogo.models." + p,
@@ -205,20 +209,24 @@ function autosize() { input.style.height = "auto"; input.style.height = Math.min
 
 // ---------- accesos rápidos ----------
 const CHIPS_AI = [
-  ["Top Super Ball", "¿Cuál es el top 10 actual de la Liga Super Ball en GBL?"],
+  ["Armar equipo", "Arma un equipo de Liga Super Ball alrededor de "],
   ["Analizar equipo", "Analiza mi equipo de Liga Super Ball: "],
-  ["Completar equipo", "Tengo estos dos para Super Ball, ¿qué tercero me conviene?: "],
-  ["Combate 1v1", "¿Quién gana con 1 escudo cada uno: "],
+  ["Fortalezas y debilidades", "¿Cuáles son las fortalezas y debilidades de mi equipo?: "],
+  ["¿A quién cambio?", "¿A quién sustituyo en mi equipo y por quién?: "],
+  ["Practicar en GBL", "Con mi equipo de Play! Pokémon, ¿qué tríos uso para practicar en GBL?: "],
   ["Play! Pokémon: qué 3 llevar", "Torneo Play! Pokémon. Mi equipo: … Equipo del rival: … ¿Qué 3 llevo?"],
   ["Counters", "¿Cuáles son los mejores counters de "],
 ];
 const CHIPS_FREE = [
-  ["Top Super Ball", "top 10 de Liga Super Ball"],
+  ["Armar equipo", "arma un equipo con Medicham"],
   ["Analizar equipo", "analiza mi equipo: Medicham, Azumarill, Registeel"],
-  ["Completar equipo", "tengo Medicham y Azumarill, ¿qué tercero me conviene?"],
-  ["Combate", "¿quién gana Medicham vs Azumarill con 1 escudo?"],
-  ["Counters", "counters de Clefable en Super Ball"],
+  ["Fortalezas y debilidades", "fortalezas y debilidades de Medicham, Azumarill, Registeel"],
+  ["¿A quién cambio?", "¿a quién sustituyo en Medicham, Azumarill, Registeel?"],
+  ["Equipo Play! Pokémon", "torneo Play! Pokémon: arma un equipo con Medicham y Azumarill"],
+  ["Practicar en GBL", "tríos para practicar en GBL con mi equipo de torneo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire"],
   ["Qué 3 llevar", "qué 3 llevo: Medicham, Azumarill, Registeel, Lickitung, Altaria, Quagsire | rival: Melmetal, Clefable, Cramorant, Florges, Corsola Galarian, Swampert"],
+  ["Combate", "¿quién gana Medicham vs Azumarill con 1 escudo?"],
+  ["Top Super Ball", "top 10 de Liga Super Ball"],
   ["Ejemplos", "¿qué puedes hacer?"],
 ];
 function renderChips() {
@@ -354,6 +362,13 @@ async function start(first = true) {
     d.onclick = () => { d.remove(); setStatus("Reintentando…"); start(false); };
   }
   updateSendState();
+}
+
+if (SUPPORT_URL) {
+  const a = $("support");
+  a.href = SUPPORT_URL;
+  a.title = a.ariaLabel = SUPPORT_LABEL;
+  a.hidden = false;
 }
 
 if ("serviceWorker" in navigator) {
