@@ -50,18 +50,31 @@ def _pct(x: float) -> str:
 _ROLE_ES = {"lead": "lead", "switch": "switch", "closer": "closer"}
 
 
-def _team_block(i: int, t: dict[str, Any]) -> list[str]:
+def set_line(x: dict[str, Any], prefix: str = "   · ") -> str:
+    """'Nombre: RÁPIDO | CARGADO1, CARGADO2' (avisa si la especie solo puede aprender un cargado)."""
+    line = f"{prefix}{x['name']}{' (base)' if x.get('seed') else ''}: {x['fastMove']} | {', '.join(x['chargedMoves'])}"
+    if x.get("onlyOneCharged"):
+        line += " (solo puede aprender 1 cargado)"
+    elif len(x["chargedMoves"]) < 2:
+        line += " (PvPoke recomienda 1 solo cargado)"
+    if x.get("metaRank"):
+        line += f" (#{x['metaRank']} PvPoke)"
+    return line
+
+
+def _team_block(i: int, t: dict[str, Any], compact: bool = False) -> list[str]:
     m = t["metrics"]
     names = ", ".join(x["speciesId"] + ("*" if x.get("seed") else "") for x in t["members"])
-    out = [f"{i}) {names}",
-           f"   cobertura {_pct(m['coverage'])}, doble {_pct(m['robustCoverage'])}"
-           + (f", triple {_pct(m['tripleCoverage'])}" if "tripleCoverage" in m else "") + f", puntuación {m['teamScore']}"]
-    if t.get("roles"):
-        out.append("   roles: " + ", ".join(f"{k} {v['speciesId']}" for k, v in t["roles"].items()))
+    metrics = (f"cobertura {_pct(m['coverage'])}, doble {_pct(m['robustCoverage'])}"
+               + (f", triple {_pct(m['tripleCoverage'])}" if "tripleCoverage" in m else "") + f", puntuación {m['teamScore']}")
+    roles = ", ".join(f"{k} {v['speciesId']}" for k, v in t["roles"].items()) if t.get("roles") else ""
+    if compact:
+        return [f"{i}) {names} — {metrics}" + (f"; {roles}" if roles else "")]
+    out = [f"{i}) {names}", f"   {metrics}"]
+    if roles:
+        out.append("   roles: " + roles)
     for x in t["members"]:
-        if not x.get("seed"):
-            out.append(f"   · {x['name']}: {x['fastMove']} | {', '.join(x['chargedMoves'])}"
-                       + (f" (#{x['metaRank']} PvPoke)" if x.get("metaRank") else ""))
+        out.append(set_line(x))
     if t.get("uncovered"):
         out.append("   sin respuesta: " + ", ".join(f"{u['opponent']} ({u['bestRating']})" for u in t["uncovered"][:4]))
     if t.get("bestTrios"):
@@ -95,8 +108,9 @@ def render(tool: str, r: dict[str, Any]) -> str:
             L.append(f"  ⚠ {w}")
         for p in r["members"]:
             worst = ", ".join("%s (%d)" % (x["opponent"], x["rating"]) for x in p["worstMatchups"][:3])
-            L.append(f"- {p['pokemon']['name']}: rating medio {p['avgRating']}, gana a {p['winsVsMeta']}/{r['metaSize']}; "
-                     f"peores: {worst}")
+            pk = p["pokemon"]
+            L.append(f"- {pk['name']} ({pk['fastMove']} | {', '.join(pk['chargedMoves'])}): rating medio {p['avgRating']}, "
+                     f"gana a {p['winsVsMeta']}/{r['metaSize']}; peores: {worst}")
         L.append("Amenazas (ningún o un solo miembro gana):")
         for t in r["threats"][:8]:
             L.append(f"  #{t['metaRank']:<3} {t['name']:<26} mejor respuesta {t['bestAnswer']} ({t['bestRating']}), ganan {t['membersThatWin']}")
@@ -119,6 +133,9 @@ def render(tool: str, r: dict[str, Any]) -> str:
         a, b = r["recommendedMaximin"], r["recommendedAverage"]
         L.append(f"Trío más seguro (maximin): {', '.join(a['trio'])} — peor caso {a['worstCase']} vs {', '.join(a['worstAgainst'])}, media {a['average']}")
         L.append(f"Trío de mejor media: {', '.join(b['trio'])} — media {b['average']}, peor caso {b['worstCase']}")
+        L.append("Otros tríos (por peor caso):")
+        for k, x in enumerate(r.get("allTrios", [])[:8], 1):
+            L.append(f"  {k}) {', '.join(x['trio'])} — peor caso {x['worstCase']}, media {x['average']}")
         L.append("Sus Pokémon peor respondidos por mi equipo:")
         for t in r["theirThreats"][:4]:
             L.append(f"  {t['opponent']}: mi mejor respuesta {t['myBestAnswer']} ({t['bestRating']}), ganan {t['myMembersThatWin']}")
@@ -146,14 +163,22 @@ def render(tool: str, r: dict[str, Any]) -> str:
         for w in r["warnings"]:
             L.append(f"  ⚠ {w}")
         for i, t in enumerate(r["teams"], 1):
-            L += _team_block(i, t)
+            L += _team_block(i, t, compact=i > 3)
+        if len(r["teams"]) > 3:
+            L.append("(Desde la 4.ª alternativa se resume en una línea; los ataques son los de PvPoke: usa «✎ Ataques / Guardar».)")
         L.append("Criterio: cobertura > cobertura doble (> triple con 6) > puntuación de equipo. Ver README.")
     elif tool == "practice_teams":
-        L.append(f"Tríos para practicar en {r['format']} con tu equipo ({', '.join(r['source'])}):")
+        L.append(f"Tríos para practicar en {r['format']} con tu equipo: {len(r['practiceTeams'])} de "
+                 f"{r.get('totalTrios', '?')} posibles, del mejor al peor.")
         if r["notInFormat"]:
             L.append("  No legales en ese formato: " + ", ".join(r["notInFormat"]))
+        L.append("Ataques de tu equipo:")
+        L += [set_line(x) for x in r.get("sets", [])]
         for i, t in enumerate(r["practiceTeams"], 1):
-            L += _team_block(i, t)
+            blk = _team_block(i, t, compact=True)
+            if t.get("uncovered"):
+                blk[-1] += "; sin respuesta: " + ", ".join(u["opponent"] for u in t["uncovered"][:3])
+            L += blk
         L.append(r["note"])
     elif tool == "improve_team":
         c = r["current"]
@@ -161,6 +186,7 @@ def render(tool: str, r: dict[str, Any]) -> str:
                  + (f", triple {_pct(c['tripleCoverage'])}" if "tripleCoverage" in c else "") + f", puntuación {c['teamScore']}")
         for w in r["warnings"]:
             L.append(f"  ⚠ {w}")
+        L += [set_line(x) for x in r.get("sets", [])]
         L.append("Aporte de cada miembro (cuánto empeora el equipo si lo quitas), de menor a mayor:")
         for m in r["members"]:
             k = m["contribution"]
@@ -176,6 +202,7 @@ def render(tool: str, r: dict[str, Any]) -> str:
                  "Ningún cambio individual mejora el equipo con estos criterios.")
     elif tool == "team_report":
         L.append(f"Fortalezas y debilidades en {r['format']} (meta top {r['metaSize']}):")
+        L += [set_line(x) for x in r.get("sets", [])]
         L.append("FORTALEZAS")
         L += [f"+ {x}" for x in r["strengths"]]
         L.append("DEBILIDADES")

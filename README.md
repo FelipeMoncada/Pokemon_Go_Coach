@@ -127,8 +127,12 @@ En la app, los accesos rápidos y el botón ▦ abren un asistente en el que tod
   ataques élite. Sin cambios se usa el set de PvPoke; los ataques elegidos se guardan con el equipo.
 - **☰ Menú** lateral: todas las acciones, «Mis equipos» con acciones directas sobre cada uno (analizar,
   fortalezas, ¿a quién cambio?, completar, practicar en GBL, qué 3 llevar, editar, borrar), ayuda y ajustes.
-- **Botones bajo cada resultado:** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o editar cada
-  equipo que aparece (los propuestos, el equipo con el cambio recomendado, etc.).
+- **Botones bajo cada resultado:** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o «✎ Ataques /
+  Guardar» (abre el equipo con los selectores de ataques desplegados para ajustarlos y guardarlo).
+- **Cantidad:** «Armar equipo» propone 3, 5 o 10 alternativas; «Practicar en GBL» muestra 3, 5, 10 o los 20
+  tríos posibles con 6 Pokémon (C(6,3) = 20), del mejor al peor.
+- Todos los resultados muestran el set completo de cada miembro (rápido y dos cargados). Algunas especies solo
+  pueden aprender un cargado en el juego (en Super Ball: Pyukumuku, Mirror Coat; y Unown), y se avisa.
 
 El asistente llama directamente a las herramientas (`browser.run_tool`), sin pasar por el intérprete de texto.
 

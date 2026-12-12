@@ -15,7 +15,8 @@ const ACTIONS = [
   { id: "build", label: "Armar equipo", icon: "🧩", tool: "build_team",
     hint: "Elige uno o más Pokémon base (hasta 2 en GBL, 5 en Play! Pokémon) y te propongo equipos completos.",
     picks: [{ key: "seeds", label: "Pokémon base", min: 1, max: (f) => teamSize(f) - 1 }],
-    extra: () => ({ alternatives: 3 }) },
+    count: { key: "alts", label: "Cuántos equipos proponer", options: [3, 5, 10] },
+    extra: () => ({ alternatives: st.alts }) },
   { id: "team", label: "Analizar equipo", icon: "📊", tool: "analyze_team",
     picks: [{ key: "team", label: "Tu equipo", min: 1, max: teamSize, saved: true }] },
   { id: "report", label: "Fortalezas y debilidades", icon: "⚖️", tool: "team_report",
@@ -38,7 +39,8 @@ const ACTIONS = [
   { id: "practice", label: "Practicar en GBL", icon: "🏋️", tool: "practice_teams", fixedFormat: "pp-championship",
     hint: "Con tu equipo de torneo, los mejores tríos para jugar Liga Super Ball en GBL.",
     picks: [{ key: "pp_team", label: "Tu equipo de torneo", min: 3, max: () => 6, saved: true }],
-    extra: () => ({ gbl_format: "gbl-great" }) },
+    count: { key: "trios", label: "Cuántos tríos mostrar (con 6 Pokémon hay 20)", options: [3, 5, 10, 20] },
+    extra: () => ({ gbl_format: "gbl-great", top: st.trios }) },
   { id: "top", label: "Ranking", icon: "🏆", tool: "top_rankings", picks: [], top: true },
 ];
 const ROLES = [["overall", "General"], ["leads", "Leads"], ["switches", "Switches"], ["closers", "Closers"],
@@ -49,7 +51,7 @@ const LS_TEAMS = "pogo.teams";
 
 // st.moves: ataques elegidos por el usuario, por especie: {fast, charged:[...]}; sin entrada = set de PvPoke
 const st = { action: "build", format: "gbl-great", picks: {}, moves: {}, editing: null, shields: "all",
-             role: "overall", n: 20, query: {} };
+             role: "overall", n: 20, query: {}, alts: 3, trios: 10 };
 const speciesCache = new Map();   // formato -> [[id, nombre, rank, tipos]]
 const movesCache = new Map();     // "formato:id" -> {fast, charged, default}
 const nameOf = new Map();         // id -> nombre
@@ -130,8 +132,18 @@ function render() {
     sheet.appendChild(el("p", "hint", "Formato de origen: Play! Pokémon · destino: GO Battle League, Liga Super Ball."));
   }
 
+  if (st.saveHint) sheet.appendChild(el("p", "note-box", "Cambia los ataques que quieras con los menús y toca «💾 Guardar» para guardar el equipo con esos ataques. «Calcular» analiza el equipo."));
   for (const p of a.picks) sheet.appendChild(picker(a, p));
 
+  if (a.count) {
+    sheet.appendChild(el("label", null, a.count.label));
+    const cr = el("div", "chips-row");
+    for (const n of a.count.options) {
+      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), n === 20 ? "20 (todos)" : String(n),
+                         () => { st[a.count.key] = n; render(); }));
+    }
+    sheet.appendChild(cr);
+  }
   if (a.shields) {
     sheet.appendChild(el("label", null, "Escudos (tuyos-rival)"));
     const sr = el("div", "chips-row");
@@ -225,8 +237,9 @@ function memberCard(a, p, chosen, id, i) {
   const tools = el("span", "member-tools");
   const key = p.key + ":" + id;
   if (!p.noMoves) {
-    tools.appendChild(btn("mini" + (st.editing === key ? " on" : ""), "✎ ataques", () => {
-      st.editing = st.editing === key ? null : key; render();
+    const open = st.editing === key || st.editing === "all";
+    tools.appendChild(btn("mini" + (open ? " on" : ""), "✎ ataques", () => {
+      st.editing = open ? null : key; render();
     }));
   }
   tools.appendChild(btn("mini", "✕", () => { chosen.splice(i, 1); if (st.editing === key) st.editing = null; render(); }));
@@ -238,8 +251,9 @@ function memberCard(a, p, chosen, id, i) {
   loadMoves(fmt, id).then((mv) => {
     const cur = st.moves[id] || mv.default;
     const nm = (mid) => (mv.fast.concat(mv.charged).find((m) => m.id === mid) || { name: mid }).name;
-    movesLine.textContent = `${nm(cur.fast)} | ${cur.charged.filter(Boolean).map(nm).join(", ")}` + (st.moves[id] ? " (tuyo)" : " (PvPoke)");
-    if (st.editing !== key) return;
+    movesLine.textContent = `${nm(cur.fast)} | ${cur.charged.filter(Boolean).map(nm).join(", ")}` + (st.moves[id] ? " (tuyo)" : " (PvPoke)")
+      + (mv.charged.length === 1 ? " · solo puede aprender 1 cargado" : "");
+    if (st.editing !== key && st.editing !== "all") return;
     const ed = el("div", "move-editor");
     const mk = (label, list, value, allowNone, onchange) => {
       const w = el("label", "move-row");
@@ -261,7 +275,11 @@ function memberCard(a, p, chosen, id, i) {
     };
     ed.appendChild(mk("Rápido", mv.fast, cur.fast, false, (v) => set(v, cur.charged[0], cur.charged[1])));
     ed.appendChild(mk("Cargado 1", mv.charged, cur.charged[0], false, (v) => set(cur.fast, v, cur.charged[1] === v ? "" : cur.charged[1])));
-    ed.appendChild(mk("Cargado 2", mv.charged.filter((m) => m.id !== cur.charged[0]), cur.charged[1], true, (v) => set(cur.fast, cur.charged[0], v)));
+    if (mv.charged.length > 1) {
+      ed.appendChild(mk("Cargado 2", mv.charged.filter((m) => m.id !== cur.charged[0]), cur.charged[1], true, (v) => set(cur.fast, cur.charged[0], v)));
+    } else {
+      ed.appendChild(el("p", "hint", `${mv.name} solo puede aprender un ataque cargado en el juego.`));
+    }
     const foot = el("div", "chips-row");
     foot.appendChild(el("span", "hint", "★ = ataque élite (MT élite o evento)."));
     if (st.moves[id]) foot.appendChild(btn("mini", "Restablecer set de PvPoke", () => { delete st.moves[id]; render(); }));
@@ -350,7 +368,9 @@ function runOnTeam(actionId, members, format, label) {
 // Botones bajo cada resultado para seguir trabajando con los equipos que aparecen en él
 function followups(teams, args) {
   const box = el("div", "followups");
-  for (const t of teams) {
+  const shown = teams.slice(0, 5);
+  if (teams.length > shown.length) box.appendChild(el("span", "hint", `Botones para los ${shown.length} primeros; los demás puedes abrirlos con «Analizar equipo».`));
+  for (const t of shown) {
     const row = el("div", "fu-row");
     row.appendChild(el("span", "fu-label", t.label));
     const size = t.members.length;
@@ -361,23 +381,24 @@ function followups(teams, args) {
     if (size >= 2) row.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label)));
     if (size >= 2) row.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label)));
     if (size >= 4 || isPP(t.format)) row.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label)));
-    row.appendChild(btn("mini", "✎ Editar", () => openWith("team", t.format, t.members)));
+    row.appendChild(btn("mini", "✎ Ataques / Guardar", () => openWith("team", t.format, t.members, true)));
     box.appendChild(row);
   }
   return box;
 }
 
-function openWith(actionId, format, members) {
+function openWith(actionId, format, members, editAll = false) {
   const a = action(actionId);
   st.action = actionId;
   if (format && !a.fixedFormat) st.format = format;
   if (a.picks[0]) st.picks[a.picks[0].key] = members.slice(0, a.picks[0].max(fmtFor(a)));
-  st.editing = null;
+  st.editing = editAll ? "all" : null;
+  st.saveHint = editAll;
   openAssistant();
 }
 
 async function openAssistant(actionId) {
-  if (actionId) { st.action = actionId; st.editing = null; }
+  if (actionId) { st.action = actionId; st.editing = null; st.saveHint = false; }
   const a = action();
   if (a.onlyPP && !isPP(st.format)) st.format = "pp-championship";
   if (!otherFormats && pythonReady) {
@@ -427,7 +448,7 @@ function renderDrawer() {
       st.picks.my_team = t.members.slice(0, 6);
       openAssistant("preview");
     }));
-    acts.appendChild(btn("mini", "✎ Editar", () => { Object.assign(st.moves, t.moves || {}); openWith("team", t.format || "gbl-great", t.members); }));
+    acts.appendChild(btn("mini", "✎ Ataques / Editar", () => { Object.assign(st.moves, t.moves || {}); openWith("team", t.format || "gbl-great", t.members, true); }));
     acts.appendChild(btn("mini danger-text", "🗑 Borrar", () => {
       if (confirm(`¿Borrar «${t.name}»?`)) { storeTeams(savedTeams().filter((x) => x.name !== t.name)); renderDrawer(); }
     }));

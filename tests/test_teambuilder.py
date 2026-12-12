@@ -98,3 +98,32 @@ def test_tools_registered(tb):
     for name in ("build_team", "improve_team", "team_report", "practice_teams"):
         assert name in tb.registry()
     assert "error" not in tb.call("build_team", {"seeds": ["Medicham"], "format": "gbl-great", "alternatives": 1})
+
+
+def test_practice_all_twenty_trios(gm):
+    g = resolve_format(gm, "gbl-great")
+    pp = resolve_format(gm, "pp-championship")
+    six = [_b(gm, pp, n) for n in ("Medicham", "Azumarill", "Registeel", "Lickitung", "Altaria", "Pyukumuku")]
+    r = tbm.practice_from_pp(gm, six, g, top=20)
+    assert r["totalTrios"] == 20 and len(r["practiceTeams"]) == 20
+    trios = {frozenset(m["speciesId"] for m in t["members"]) for t in r["practiceTeams"]}
+    assert len(trios) == 20                                   # las 20 combinaciones distintas de 6 en 3
+    keys = [(t["metrics"]["coverage"], t["metrics"]["robustCoverage"]) for t in r["practiceTeams"]]
+    assert keys == sorted(keys, reverse=True)
+
+
+def test_build_more_alternatives_and_full_sets(gm):
+    g = resolve_format(gm, "gbl-great")
+    r = tbm.build_team(gm, g, [_b(gm, g, "Registeel")], alternatives=10)
+    assert len(r["teams"]) == 10
+    assert len({frozenset(m["speciesId"] for m in t["members"]) for t in r["teams"]}) == 10
+    for t in r["teams"]:
+        for m in t["members"]:
+            # dos cargados salvo especies que solo pueden aprender uno (Pyukumuku)
+            assert len(m["chargedMoves"]) == 2 or m["onlyOneCharged"]
+
+
+def test_set_line_flags_single_charged():
+    from pogo_coach.commands import set_line
+    line = set_line({"name": "Pyukumuku", "fastMove": "SOAK", "chargedMoves": ["MIRROR_COAT"], "onlyOneCharged": True})
+    assert "solo puede aprender 1 cargado" in line

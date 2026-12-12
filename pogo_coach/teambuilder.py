@@ -110,6 +110,14 @@ def assign_roles(pool: _Pool, builds: list[Build]) -> dict[str, Any] | None:
     return out
 
 
+def moveset(b: Build, rank: int | None = None, seed: bool = False) -> dict[str, Any]:
+    """Set completo de un miembro (rápido + todos sus cargados) para mostrar y guardar."""
+    return {"speciesId": b.species.species_id, "name": b.species.name, "fastMove": b.fast.move_id,
+            "chargedMoves": [m.move_id for m in b.charged], "metaRank": rank, "seed": seed,
+            # algunos Pokémon solo pueden aprender un ataque cargado (p. ej. Pyukumuku: Mirror Coat)
+            "onlyOneCharged": len(b.species.charged_moves) == 1}
+
+
 def _team_summary(pool: _Pool, rows: list[_Row], seeds: set[str]) -> dict[str, Any]:
     s = pool.score(rows)
     threats = []
@@ -119,9 +127,7 @@ def _team_summary(pool: _Pool, rows: list[_Row], seeds: set[str]) -> dict[str, A
             threats.append((e.score * (600 - best), e.build.species.species_id, best))
     threats.sort(reverse=True)
     out = {
-        "members": [{"speciesId": r.build.species.species_id, "name": r.build.species.name,
-                     "fastMove": r.build.fast.move_id, "chargedMoves": [m.move_id for m in r.build.charged],
-                     "metaRank": r.meta_rank, "seed": r.build.species.species_id in seeds} for r in rows],
+        "members": [moveset(r.build, r.meta_rank, r.build.species.species_id in seeds) for r in rows],
         "metrics": _metrics_dict(s),
         "uncovered": [{"opponent": sid, "bestRating": best} for _, sid, best in threats[:5]],
         "typeProfile": {k: v for k, v in type_profile([r.build for r in rows]).items() if k != "defensive"},
@@ -202,7 +208,7 @@ def build_team(gm: GameMaster, fmt: Format, seeds: list[Build], alternatives: in
                  for s in seeds]
     cands = pool.candidates(set(dex))
     k = size - len(seeds)
-    combos = _search(pool, seed_rows, cands, k)
+    combos = _search(pool, seed_rows, cands, k, beam=max(8, 2 * alternatives))
     seed_ids = {s.species.species_id for s in seeds}
     teams = [_team_summary(pool, seed_rows + c, seed_ids) for c in combos[:max(1, alternatives)]]
     if size > 3:
@@ -258,6 +264,7 @@ def improve_team(gm: GameMaster, fmt: Format, members: list[Build], n_candidates
                 best_swap = (key, {"out": m["member"], "in": r0["speciesId"], **{k: r0[k] for k in (
                     "coverage", "robustCoverage", "teamScore", "deltaCoverage", "deltaRobust", "deltaTeamScore")}})
     return {"format": fmt.key, "current": _metrics_dict(base), "members": per_member,
+            "sets": [moveset(m) for m in members],
             "recommendedSwap": best_swap[1] if best_swap else None, "metaSize": len(pool.meta),
             "warnings": legality_warnings(gm, fmt, members)}
 
@@ -306,6 +313,7 @@ def team_report(gm: GameMaster, fmt: Format, members: list[Build], n_meta: int =
     if fmt.team_size == 3 and len(members) == 3:
         roles = assign_roles(_Pool(gm, fmt, n_meta, 0), members)
     return {"format": fmt.key, "metrics": m, "byShieldScenario": by_scen, "strengths": strengths,
+            "sets": [moveset(b) for b in members],
             "weaknesses": weaknesses or ["No se detectaron carencias con estos criterios."], "roles": roles,
             "metaSize": a["metaSize"]}
 
@@ -329,5 +337,6 @@ def practice_from_pp(gm: GameMaster, pp_members: list[Build], gbl_fmt: Format, t
         summ = _team_summary(pool, t, set())
         out.append(summ)
     return {"format": gbl_fmt.key, "source": [b.species.species_id for b in pp_members], "practiceTeams": out,
+            "totalTrios": len(trios), "sets": [moveset(b) for b in pp_members],
             "notInFormat": illegal, "metaSize": len(pool.meta),
             "note": "En GBL no ves el equipo rival antes de empezar (en Play! Pokémon sí): el lead pesa más."}
