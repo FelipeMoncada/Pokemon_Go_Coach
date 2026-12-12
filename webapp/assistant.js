@@ -49,8 +49,9 @@ const SHIELDS = [["all", "Todos"], ["0-0", "0-0"], ["1-1", "1-1"], ["2-2", "2-2"
                  ["2-1", "2-1"], ["1-2", "1-2"]];
 const LS_TEAMS = "pogo.teams";
 
-// st.moves: ataques elegidos por el usuario, por especie: {fast, charged:[...]}; sin entrada = set de PvPoke
-const st = { action: "build", format: "gbl-great", picks: {}, moves: {}, editing: null, shields: "all",
+// st.pickMoves[clave del selector][especie] = {fast, charged:[...]}: ataques de ESE equipo (cada selector y cada
+// equipo guardado tiene los suyos). Sin entrada = set recomendado por PvPoke.
+const st = { action: "build", format: "gbl-great", picks: {}, pickMoves: {}, editing: null, shields: "all",
              role: "overall", n: 20, query: {}, alts: 3, trios: 10 };
 const speciesCache = new Map();   // formato -> [[id, nombre, rank, tipos]]
 const movesCache = new Map();     // "formato:id" -> {fast, charged, default}
@@ -81,19 +82,37 @@ async function loadMoves(fmt, id) {
 
 function savedTeams() { try { return JSON.parse(localStorage.getItem(LS_TEAMS) || "[]"); } catch { return []; } }
 function storeTeams(t) { localStorage.setItem(LS_TEAMS, JSON.stringify(t)); }
+const clone = (o) => JSON.parse(JSON.stringify(o || {}));
+const movesFor = (key) => st.pickMoves[key] || (st.pickMoves[key] = {});
+
+// Guarda el equipo con los ataques explícitos de CADA miembro (los elegidos o, si no, el set de PvPoke
+// vigente al guardar), para que el equipo guardado no cambie si PvPoke cambia sus recomendaciones.
 function saveTeam(members, format, movesMap, suggested = "") {
   const name = (prompt("Nombre para este equipo:", suggested) || "").trim();
   if (!name) return false;
   const moves = {};
-  for (const id of members) if (movesMap && movesMap[id]) moves[id] = movesMap[id];
+  for (const id of members) {
+    const own = movesMap && movesMap[id];
+    const def = movesCache.get(format + ":" + id)?.default;
+    const m = own || def;
+    if (m) moves[id] = { fast: m.fast, charged: m.charged.filter(Boolean) };
+  }
   storeTeams(savedTeams().filter((x) => x.name !== name).concat([{ name, members: members.slice(), format, moves }]));
   return true;
 }
 
 // Especificación que entiende el motor: id simple o {name, fast_move, charged_moves}
-function spec(id) {
-  const m = st.moves[id];
+function specWith(movesMap, id) {
+  const m = movesMap && movesMap[id];
   return m ? { name: id, fast_move: m.fast, charged_moves: m.charged.filter(Boolean) } : id;
+}
+const spec = (key, id) => specWith(st.pickMoves[key], id);
+// ¿Difieren los ataques del set de PvPoke? (si aún no se conoce el set, cuenta como propio)
+function isCustom(movesMap, fmt, id) {
+  const m = movesMap && movesMap[id];
+  if (!m) return false;
+  const d = movesCache.get(fmt + ":" + id)?.default;
+  return !d || m.fast !== d.fast || m.charged.filter(Boolean).join() !== d.charged.join();
 }
 
 // ---------- render del asistente ----------
@@ -242,16 +261,19 @@ function memberCard(a, p, chosen, id, i) {
       st.editing = open ? null : key; render();
     }));
   }
-  tools.appendChild(btn("mini", "✕", () => { chosen.splice(i, 1); if (st.editing === key) st.editing = null; render(); }));
+  tools.appendChild(btn("mini", "✕", () => {
+    chosen.splice(i, 1); delete movesFor(p.key)[id]; if (st.editing === key) st.editing = null; render();
+  }));
   head.appendChild(tools);
   card.appendChild(head);
   if (p.noMoves) return card;
 
   const fmt = fmtFor(a);
+  const mine = movesFor(p.key);
   loadMoves(fmt, id).then((mv) => {
-    const cur = st.moves[id] || mv.default;
+    const cur = mine[id] || mv.default;
     const nm = (mid) => (mv.fast.concat(mv.charged).find((m) => m.id === mid) || { name: mid }).name;
-    movesLine.textContent = `${nm(cur.fast)} | ${cur.charged.filter(Boolean).map(nm).join(", ")}` + (st.moves[id] ? " (tuyo)" : " (PvPoke)")
+    movesLine.textContent = `${nm(cur.fast)} | ${cur.charged.filter(Boolean).map(nm).join(", ")}` + (isCustom(mine, fmt, id) ? " (tuyo)" : " (PvPoke)")
       + (mv.charged.length === 1 ? " · solo puede aprender 1 cargado" : "");
     if (st.editing !== key && st.editing !== "all") return;
     const ed = el("div", "move-editor");
@@ -270,7 +292,7 @@ function memberCard(a, p, chosen, id, i) {
       const d = mv.default;
       const charged = [c1, c2].filter(Boolean);
       const isDefault = fast === d.fast && charged.join() === d.charged.join();
-      if (isDefault) delete st.moves[id]; else st.moves[id] = { fast, charged };
+      if (isDefault) delete mine[id]; else mine[id] = { fast, charged };
       render();
     };
     ed.appendChild(mk("Rápido", mv.fast, cur.fast, false, (v) => set(v, cur.charged[0], cur.charged[1])));
@@ -282,7 +304,7 @@ function memberCard(a, p, chosen, id, i) {
     }
     const foot = el("div", "chips-row");
     foot.appendChild(el("span", "hint", "★ = ataque élite (MT élite o evento)."));
-    if (st.moves[id]) foot.appendChild(btn("mini", "Restablecer set de PvPoke", () => { delete st.moves[id]; render(); }));
+    if (isCustom(mine, fmt, id)) foot.appendChild(btn("mini", "Restablecer set de PvPoke", () => { delete mine[id]; render(); }));
     ed.appendChild(foot);
     card.appendChild(ed);
   }).catch((e) => { movesLine.textContent = "(sin datos de ataques)"; console.warn(e); });
@@ -294,7 +316,7 @@ function savedRow(a, p, chosen, max) {
   for (const t of savedTeams()) {
     const b = btn("chip small", `📁 ${t.name}`, () => {
       st.picks[p.key] = t.members.slice(0, max);
-      Object.assign(st.moves, t.moves || {});
+      st.pickMoves[p.key] = clone(t.moves);       // los ataques de ese equipo, no los de otro
       render();
     });
     b.title = "Cargar equipo guardado (mantén pulsado para borrar)";
@@ -304,7 +326,7 @@ function savedRow(a, p, chosen, max) {
     };
     r.appendChild(b);
   }
-  if (chosen.length >= 2) r.appendChild(btn("chip small", "💾 Guardar", () => { if (saveTeam(chosen, fmtFor(a), st.moves)) render(); }));
+  if (chosen.length >= 2) r.appendChild(btn("chip small", "💾 Guardar", () => { if (saveTeam(chosen, fmtFor(a), movesFor(p.key))) render(); }));
   return r;
 }
 
@@ -334,7 +356,7 @@ function run() {
   for (const p of a.picks) {
     const v = st.picks[p.key] || [];
     if (p.noMoves) args[p.key] = v[0];
-    else args[p.key] = p.single ? spec(v[0]) : v.map(spec);
+    else args[p.key] = p.single ? spec(p.key, v[0]) : v.map((id) => spec(p.key, id));
   }
   if (a.id !== "practice") args.format = fmt;
   if (a.shields && st.shields !== "all") {
@@ -344,7 +366,7 @@ function run() {
   if (a.top) { args.category = st.role; args.n = st.n; }
   Object.assign(args, a.extra ? a.extra(a) : {});
 
-  const names = a.picks.map((p) => (st.picks[p.key] || []).map((id) => pretty(id) + (st.moves[id] && !p.noMoves ? "*" : "")).join(", ")).filter(Boolean);
+  const names = a.picks.map((p) => (st.picks[p.key] || []).map((id) => pretty(id) + (!p.noMoves && isCustom(st.pickMoves[p.key], fmt, id) ? "*" : "")).join(", ")).filter(Boolean);
   let summary = `${a.icon} ${a.label} · ${a.id === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel(fmt)}`;
   if (names.length) summary += " · " + names.join(a.id === "sim" ? " vs " : " | ");
   if (a.shields) summary += ` · escudos ${st.shields === "all" ? "0-0, 1-1, 2-2" : st.shields}`;
@@ -355,11 +377,11 @@ function run() {
 }
 
 // Ejecuta una acción sobre un equipo concreto (botones de seguimiento y menú lateral)
-function runOnTeam(actionId, members, format, label) {
+function runOnTeam(actionId, members, format, label, movesMap) {
   const a = action(actionId);
   const key = a.picks[0].key;
   const fmt = a.fixedFormat ? a.fixedFormat : (a.onlyPP && !isPP(format) ? "pp-championship" : format);
-  const args = { [key]: members.map(spec) };
+  const args = { [key]: members.map((id) => specWith(movesMap, id)) };
   if (actionId !== "practice") args.format = fmt;
   Object.assign(args, a.extra ? a.extra(a) : {});
   runTool(`${a.icon} ${a.label} · ${actionId === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel(fmt)} · ${label ? label + ": " : ""}${members.map(pretty).join(", ")}`, a.tool, args);
@@ -375,23 +397,26 @@ function followups(teams, args) {
     row.appendChild(el("span", "fu-label", t.label));
     const size = t.members.length;
     row.appendChild(btn("mini", "💾 Guardar", (e) => {
-      if (saveTeam(t.members, t.format, st.moves, t.label)) { e.target.textContent = "✓ Guardado"; e.target.disabled = true; }
+      if (saveTeam(t.members, t.format, t.moves, t.label)) { e.target.textContent = "✓ Guardado"; e.target.disabled = true; }
     }));
-    if (size >= 1) row.appendChild(btn("mini", "📊 Analizar", () => runOnTeam("team", t.members, t.format, t.label)));
-    if (size >= 2) row.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label)));
-    if (size >= 2) row.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label)));
-    if (size >= 4 || isPP(t.format)) row.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label)));
-    row.appendChild(btn("mini", "✎ Ataques / Guardar", () => openWith("team", t.format, t.members, true)));
+    if (size >= 1) row.appendChild(btn("mini", "📊 Analizar", () => runOnTeam("team", t.members, t.format, t.label, t.moves)));
+    if (size >= 2) row.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label, t.moves)));
+    if (size >= 2) row.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label, t.moves)));
+    if (size >= 4 || isPP(t.format)) row.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label, t.moves)));
+    row.appendChild(btn("mini", "✎ Ataques / Guardar", () => openWith("team", t.format, t.members, true, t.moves)));
     box.appendChild(row);
   }
   return box;
 }
 
-function openWith(actionId, format, members, editAll = false) {
+function openWith(actionId, format, members, editAll = false, movesMap = null) {
   const a = action(actionId);
   st.action = actionId;
   if (format && !a.fixedFormat) st.format = format;
-  if (a.picks[0]) st.picks[a.picks[0].key] = members.slice(0, a.picks[0].max(fmtFor(a)));
+  if (a.picks[0]) {
+    st.picks[a.picks[0].key] = members.slice(0, a.picks[0].max(fmtFor(a)));
+    st.pickMoves[a.picks[0].key] = clone(movesMap);
+  }
   st.editing = editAll ? "all" : null;
   st.saveHint = editAll;
   openAssistant();
@@ -436,19 +461,27 @@ function renderDrawer() {
     const sum = el("summary");
     sum.append(el("strong", null, t.name), el("small", null, ` · ${fmtLabel(t.format || "gbl-great")} · ${t.members.map(pretty).join(", ")}`));
     card.appendChild(sum);
+    // ataques propios de este equipo
+    const mvName = (mid) => String(mid).toLowerCase().split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    const sets = el("div", "team-sets");
+    for (const id of t.members) {
+      const m = (t.moves || {})[id];
+      sets.appendChild(el("div", null, `${pretty(id)}: ${m ? `${mvName(m.fast)} | ${m.charged.map(mvName).join(", ")}` : "set de PvPoke"}`));
+    }
+    card.appendChild(sets);
     const acts = el("div", "chips-row");
-    const run1 = (id) => () => { closeDrawer(); Object.assign(st.moves, t.moves || {}); runOnTeam(id, t.members, t.format || "gbl-great", t.name); };
+    const run1 = (id) => () => { closeDrawer(); runOnTeam(id, t.members, t.format || "gbl-great", t.name, t.moves); };
     acts.appendChild(btn("mini", "📊 Analizar", run1("team")));
     if (t.members.length >= 2) acts.appendChild(btn("mini", "⚖️ Fortalezas", run1("report")));
     if (t.members.length >= 2) acts.appendChild(btn("mini", "🔁 ¿Cambio?", run1("improve")));
     if (t.members.length < teamSize(t.format || "gbl-great")) acts.appendChild(btn("mini", "🧩 Completar", run1("build")));
     if (t.members.length >= 3) acts.appendChild(btn("mini", "🏋️ Practicar GBL", run1("practice")));
     if (t.members.length >= 3) acts.appendChild(btn("mini", "🃏 Qué 3 llevar", () => {
-      Object.assign(st.moves, t.moves || {});
       st.picks.my_team = t.members.slice(0, 6);
+      st.pickMoves.my_team = clone(t.moves);
       openAssistant("preview");
     }));
-    acts.appendChild(btn("mini", "✎ Ataques / Editar", () => { Object.assign(st.moves, t.moves || {}); openWith("team", t.format || "gbl-great", t.members, true); }));
+    acts.appendChild(btn("mini", "✎ Ataques / Editar", () => openWith("team", t.format || "gbl-great", t.members, true, t.moves)));
     acts.appendChild(btn("mini danger-text", "🗑 Borrar", () => {
       if (confirm(`¿Borrar «${t.name}»?`)) { storeTeams(savedTeams().filter((x) => x.name !== t.name)); renderDrawer(); }
     }));

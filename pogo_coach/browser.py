@@ -132,29 +132,57 @@ def _ids(team) -> list[str]:
     return out
 
 
+def _moves_of_sets(sets) -> dict:
+    return {x["speciesId"]: {"fast": x["fastMove"], "charged": list(x["chargedMoves"])} for x in sets or []}
+
+
 def _result_teams(name: str, args: dict, r: dict) -> list[dict]:
-    """Equipos que aparecen en un resultado, para ofrecer botones de seguimiento en la app."""
+    """Equipos que aparecen en un resultado, con los ataques EXACTOS de cada miembro, para los botones de
+    seguimiento de la app (guardar, analizar, editar...): así cada equipo conserva sus propios ataques."""
     if "error" in r:
         return []
     fmt = args.get("format") or "gbl-great"
     teams: list[dict] = []
+
+    def team(label, members, fmt_, moves):
+        teams.append({"label": label, "members": members, "format": fmt_,
+                      "moves": {k: v for k, v in moves.items() if k in members}})
+
     if name == "build_team":
         for i, t in enumerate(r.get("teams", []), 1):
-            teams.append({"label": f"Equipo {i}", "members": [m["speciesId"] for m in t["members"]], "format": r["format"]})
+            team(f"Equipo {i}", [m["speciesId"] for m in t["members"]], r["format"], _moves_of_sets(t["members"]))
     elif name == "practice_teams":
+        mv = _moves_of_sets(r.get("sets"))
         for i, t in enumerate(r.get("practiceTeams", []), 1):
-            teams.append({"label": f"Trío {i}", "members": [m["speciesId"] for m in t["members"]], "format": r["format"]})
-    elif name in ("analyze_team", "team_report", "suggest_team_members"):
-        teams.append({"label": "Este equipo", "members": _ids(args.get("team")), "format": fmt})
+            team(f"Trío {i}", [m["speciesId"] for m in t["members"]], r["format"], mv)
+    elif name == "analyze_team":
+        mv = {p["pokemon"]["speciesId"]: {"fast": p["pokemon"]["fastMove"], "charged": p["pokemon"]["chargedMoves"]}
+              for p in r.get("members", [])}
+        team("Este equipo", list(mv), fmt, mv)
+    elif name in ("team_report", "suggest_team_members"):
+        mv = _moves_of_sets(r.get("sets")) if r.get("sets") else {}
+        team("Este equipo", _ids(args.get("team")), fmt, mv)
     elif name == "improve_team":
         cur = _ids(args.get("team"))
-        teams.append({"label": "Equipo actual", "members": cur, "format": fmt})
+        mv = _moves_of_sets(r.get("sets"))
+        team("Equipo actual", cur, fmt, mv)
         sw = r.get("recommendedSwap")
         if sw:
-            teams.append({"label": "Con el cambio", "members": [sw["in"] if m == sw["out"] else m for m in cur],
-                          "format": fmt})
+            new_mv = dict(mv)
+            for m in r.get("members", []):
+                if m["member"] == sw["out"]:
+                    for x in m["replacements"]:
+                        if x["speciesId"] == sw["in"]:
+                            new_mv[sw["in"]] = {"fast": x["fastMove"], "charged": x["chargedMoves"]}
+            team("Con el cambio", [sw["in"] if m == sw["out"] else m for m in cur], fmt, new_mv)
     elif name == "team_preview":
-        teams.append({"label": "Trío recomendado", "members": r["recommendedMaximin"]["trio"], "format": "gbl-great"})
+        mv = {}
+        for x in args.get("my_team") or []:
+            if isinstance(x, dict) and x.get("fast_move"):
+                sp = _tb().gm.find_species(x["name"])
+                if sp:
+                    mv[sp.species_id] = {"fast": x["fast_move"], "charged": list(x.get("charged_moves") or [])}
+        team("Trío recomendado", r["recommendedMaximin"]["trio"], "gbl-great", mv)
     return teams
 
 

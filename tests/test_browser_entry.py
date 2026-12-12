@@ -57,3 +57,22 @@ def test_moves_and_followup_teams(gm, monkeypatch):
     assert r["teams"][0]["members"] == ["medicham", "azumarill", "registeel"]
     if len(r["teams"]) > 1:
         assert len(set(r["teams"][1]["members"])) == 3
+
+
+def test_result_teams_keep_their_own_moves(gm, monkeypatch):
+    """Cada equipo devuelto lleva los ataques exactos de sus miembros (no los de otro equipo)."""
+    monkeypatch.setattr(browser, "_toolbox", browser.Toolbox(gm))
+    zap = {"name": "registeel", "fast_move": "LOCK_ON", "charged_moves": ["FLASH_CANNON", "ZAP_CANNON"]}
+    r = json.loads(browser.run_tool("analyze_team", json.dumps({"team": [zap, "medicham", "azumarill"],
+                                                                 "format": "gbl-great"})))["result"]
+    t = r["teams"][0]
+    assert t["moves"]["registeel"] == {"fast": "LOCK_ON", "charged": ["FLASH_CANNON", "ZAP_CANNON"]}
+    assert set(t["moves"]) == {"registeel", "medicham", "azumarill"}
+    r2 = json.loads(browser.run_tool("analyze_team", json.dumps({"team": ["registeel", "medicham", "azumarill"],
+                                                                  "format": "gbl-great"})))["result"]
+    assert r2["teams"][0]["moves"]["registeel"]["charged"] != ["FLASH_CANNON", "ZAP_CANNON"]
+    r3 = json.loads(browser.run_tool("build_team", json.dumps({"seeds": [zap], "format": "gbl-great",
+                                                                "alternatives": 2})))["result"]
+    for team in r3["teams"]:
+        assert team["moves"]["registeel"]["charged"] == ["FLASH_CANNON", "ZAP_CANNON"]
+        assert set(team["moves"]) == set(team["members"])

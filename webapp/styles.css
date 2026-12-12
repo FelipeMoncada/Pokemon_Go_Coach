@@ -162,3 +162,4 @@ a { color: var(--accent); }
 .team-card .chips-row { margin-top: 8px; }
 .chip.help { font-weight: 700; }
 .note-box { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: var(--me); font-size: 13.5px; }
+.team-sets { margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }

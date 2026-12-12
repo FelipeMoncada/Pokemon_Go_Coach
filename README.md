@@ -124,7 +124,10 @@ En la app, los accesos rápidos y el botón ▦ abren un asistente en el que tod
   📁 lo borra.
 
 - **✎ ataques** en cada Pokémon elegido: rápido y dos cargados, con tipo, daño y energía; ★ marca los
-  ataques élite. Sin cambios se usa el set de PvPoke; los ataques elegidos se guardan con el equipo.
+  ataques élite. Sin cambios se usa el set de PvPoke.
+- **Cada equipo tiene sus propios ataques:** se guardan con el equipo, explícitos para todos sus miembros (el set
+  de PvPoke vigente al guardar si no se cambió), y no afectan a otros equipos aunque compartan especie. Los
+  resultados devuelven los ataques exactos de cada equipo, de modo que los botones de seguimiento los conservan.
 - **☰ Menú** lateral: todas las acciones, «Mis equipos» con acciones directas sobre cada uno (analizar,
   fortalezas, ¿a quién cambio?, completar, practicar en GBL, qué 3 llevar, editar, borrar), ayuda y ajustes.
 - **Botones bajo cada resultado:** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o «✎ Ataques /
