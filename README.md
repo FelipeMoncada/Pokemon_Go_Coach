@@ -125,6 +125,11 @@ En la app, los accesos rápidos y el botón ▦ abren un asistente en el que tod
 
 - **✎ ataques** en cada Pokémon elegido: rápido y dos cargados, con tipo, daño y energía; ★ marca los
   ataques élite. Sin cambios se usa el set de PvPoke.
+- **⇄ en cada Pokémon elegido** lo cambia por otro en el mismo lugar (en Play! Pokémon el buscador oculta los
+  que repetirían número de Pokédex).
+- **Editar un equipo guardado** (☰ → Mis equipos → «✎ Editar (Pokémon y ataques)»): cambiar, quitar o añadir
+  Pokémon y ataques, y «💾 Guardar cambios» sobre el mismo equipo o «Como nuevo…» para una copia. Al editar no
+  se ofrecen formatos donde el equipo no cabe (un equipo de 6 no se recorta a 3).
 - **Cada equipo tiene sus propios ataques:** se guardan con el equipo, explícitos para todos sus miembros (el set
   de PvPoke vigente al guardar si no se cambió), y no afectan a otros equipos aunque compartan especie. Los
   resultados devuelven los ataques exactos de cada equipo, de modo que los botones de seguimiento los conservan.

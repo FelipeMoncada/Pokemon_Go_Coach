@@ -228,7 +228,7 @@ def species(format_key: str = "gbl-great") -> str:
         sp = tb.gm.species.get(r["speciesId"])
         if sp is None or (fmt.cup != fmt.rankings_cup and not tb.gm.cup_allows(sp, fmt.cup, fmt.cp)[0]):
             continue
-        out.append([sp.species_id, sp.name, i + 1, "/".join(sp.real_types)])
+        out.append([sp.species_id, sp.name, i + 1, "/".join(sp.real_types), sp.dex])
     return _ok(out)
 
 

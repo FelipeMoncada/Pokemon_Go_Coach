@@ -90,6 +90,12 @@ const movesFor = (key) => st.pickMoves[key] || (st.pickMoves[key] = {});
 function saveTeam(members, format, movesMap, suggested = "") {
   const name = (prompt("Nombre para este equipo:", suggested) || "").trim();
   if (!name) return false;
+  if (savedTeams().some((x) => x.name === name) && !confirm(`Ya existe «${name}». ¿Reemplazarlo?`)) return false;
+  saveTeamNamed(name, members, format, movesMap);
+  return true;
+}
+
+function saveTeamNamed(name, members, format, movesMap) {
   const moves = {};
   for (const id of members) {
     const own = movesMap && movesMap[id];
@@ -97,8 +103,12 @@ function saveTeam(members, format, movesMap, suggested = "") {
     const m = own || def;
     if (m) moves[id] = { fast: m.fast, charged: m.charged.filter(Boolean) };
   }
-  storeTeams(savedTeams().filter((x) => x.name !== name).concat([{ name, members: members.slice(), format, moves }]));
-  return true;
+  // conserva la posición del equipo en la lista si ya existía
+  const list = savedTeams();
+  const entry = { name, members: members.slice(), format, moves };
+  const at = list.findIndex((x) => x.name === name);
+  if (at >= 0) list[at] = entry; else list.push(entry);
+  storeTeams(list);
 }
 
 // Especificación que entiende el motor: id simple o {name, fast_move, charged_moves}
@@ -121,11 +131,14 @@ const sheet = $("assistant-body");
 function render() {
   const a = action();
   sheet.innerHTML = "";
-  sheet.appendChild(el("h2", null, "Asistente"));
+  const top = el("div", "drawer-top");
+  top.append(el("h2", null, "Asistente"), btn("mini", "✕", () => $("assistant").close()));
+  sheet.appendChild(top);
   const row = el("div", "seg");
   for (const x of ACTIONS) {
     row.appendChild(btn("seg-btn" + (x.id === st.action ? " on" : ""), `${x.icon} ${x.label}`, () => {
-      st.action = x.id; st.editing = null; if (x.onlyPP && !isPP(st.format)) st.format = "pp-championship"; render();
+      st.action = x.id; st.editing = null; st.replacing = null; st.editTeam = null; st.saveHint = false;
+      if (x.onlyPP && !isPP(st.format)) st.format = "pp-championship"; render();
     }));
   }
   sheet.appendChild(row);
@@ -135,9 +148,13 @@ function render() {
   if (!a.fixedFormat) {
     sheet.appendChild(el("label", null, "Formato"));
     const fr = el("div", "chips-row");
+    const most = Math.max(0, ...a.picks.map((p) => (st.picks[p.key] || []).length));
     for (const [k, label] of FORMATS_MAIN) {
       if (a.onlyPP && !isPP(k)) continue;
-      fr.appendChild(btn("chip" + (st.format === k ? " on" : ""), label, () => { st.format = k; trimPicks(); render(); }));
+      const b = btn("chip" + (st.format === k ? " on" : ""), label, () => { st.format = k; trimPicks(); render(); });
+      // al editar un equipo guardado no se ofrece un formato donde no cabe (no se pierden Pokémon)
+      if (st.editTeam && teamSize(k) < most) { b.disabled = true; b.title = "El equipo no cabe en este formato"; }
+      fr.appendChild(b);
     }
     if (!a.onlyPP) {
       const sel = el("select", "chip-select");
@@ -151,7 +168,15 @@ function render() {
     sheet.appendChild(el("p", "hint", "Formato de origen: Play! Pokémon · destino: GO Battle League, Liga Super Ball."));
   }
 
-  if (st.saveHint) sheet.appendChild(el("p", "note-box", "Cambia los ataques que quieras con los menús y toca «💾 Guardar» para guardar el equipo con esos ataques. «Calcular» analiza el equipo."));
+  if (st.editTeam) {
+    const nb = el("div", "note-box");
+    nb.append(el("strong", null, `Editando «${st.editTeam.name}»`),
+              el("div", null, "⇄ cambia un Pokémon por otro en el mismo lugar, ✎ sus ataques, ✕ lo quita. Luego «💾 Guardar cambios»."));
+    if (st.editTeam.saved) nb.appendChild(el("div", "ok-text", "✓ Cambios guardados."));
+    sheet.appendChild(nb);
+  } else if (st.saveHint) {
+    sheet.appendChild(el("p", "note-box", "Cambia los ataques que quieras con los menús y toca «💾 Guardar» para guardar el equipo con esos ataques. «Calcular» analiza el equipo."));
+  }
   for (const p of a.picks) sheet.appendChild(picker(a, p));
 
   if (a.count) {
@@ -186,7 +211,22 @@ function render() {
   const go = btn("primary", "Calcular", run);
   go.id = "assistant-go";
   go.disabled = !!problem || !pythonReady || busy;
-  actions.append(btn("ghost", "Cerrar", () => $("assistant").close()), go);
+  if (st.editTeam) {
+    const p0 = a.picks[0];
+    const members = st.picks[p0.key] || [];
+    const save = btn("primary", "💾 Guardar cambios", () => {
+      saveTeamNamed(st.editTeam.name, members, fmtFor(a), movesFor(p0.key));
+      st.editTeam.saved = true; render();
+    });
+    save.disabled = members.length < 2;
+    const saveAs = btn("ghost", "Como nuevo…", () => {
+      if (saveTeam(members, fmtFor(a), movesFor(p0.key), st.editTeam.name + " (2)")) render();
+    });
+    go.className = "ghost";
+    actions.append(saveAs, go, save);
+  } else {
+    actions.append(btn("ghost", "Cerrar", () => $("assistant").close()), go);
+  }
   sheet.appendChild(actions);
 }
 
@@ -202,47 +242,73 @@ function validate(a) {
   return "";
 }
 
+// Buscador con sugerencias. replaceIdx = posición a sustituir (o null para añadir al final).
+function searchBox(a, p, chosen, replaceIdx) {
+  const qkey = p.key + (replaceIdx == null ? "" : ":" + replaceIdx);
+  const wrap = el("div", "search-wrap");
+  const input = el("input", "search");
+  input.type = "search";
+  input.placeholder = replaceIdx == null ? "Escribe para buscar (en inglés)…" : `Buscar reemplazo de ${pretty(chosen[replaceIdx])}…`;
+  input.autocomplete = "off";
+  input.dataset.pick = p.key;
+  if (replaceIdx != null) input.dataset.replace = String(replaceIdx);
+  input.value = st.query[qkey] || "";   // lo escrito sobrevive a cada redibujado
+  const list = el("div", "sugg");
+  let seq = 0;
+  const refresh = async () => {
+    const mine = ++seq;
+    const all = await loadSpecies(fmtFor(a));
+    if (mine !== seq) return;              // llegó una búsqueda más reciente
+    const q = norm(input.value);
+    const others = chosen.filter((_, j) => j !== replaceIdx);
+    const taken = new Set(others);
+    // En Play! Pokémon no se repite número de Pokédex
+    const dexOf = new Map(all.map((x) => [x[0], x[4]]));
+    const takenDex = isPP(fmtFor(a)) ? new Set(others.map((id) => dexOf.get(id)).filter((d) => d != null)) : new Set();
+    const hits = [];
+    for (const s of all) {
+      if (taken.has(s[0]) || takenDex.has(s[4]) || (replaceIdx != null && s[0] === chosen[replaceIdx])) continue;
+      if (!q || norm(s[1]).includes(q) || norm(s[0]).includes(q)) hits.push(s);
+      if (hits.length >= 8) break;
+    }
+    list.innerHTML = "";
+    if (!q) list.appendChild(el("span", "hint", "Más usados según PvPoke:"));
+    for (const [id, name, rank, types] of hits) {
+      const b = btn("sugg-btn", null, () => {
+        if (replaceIdx == null) chosen.push(id);
+        else {
+          delete movesFor(p.key)[chosen[replaceIdx]];   // el reemplazo empieza con el set de PvPoke
+          chosen[replaceIdx] = id;
+          st.replacing = null;
+        }
+        st.query[qkey] = "";
+        render();
+      });
+      b.append(el("span", null, name), el("small", null, `#${rank} · ${types}`));
+      list.appendChild(b);
+    }
+    if (!hits.length) list.appendChild(el("span", "hint", "Sin resultados en este formato."));
+  };
+  input.oninput = () => { st.query[qkey] = input.value; refresh(); };
+  wrap.append(input, list);
+  refresh();
+  return wrap;
+}
+
 function picker(a, p) {
   const box = el("div", "picker");
   const max = maxFor(a, p);
   const chosen = st.picks[p.key] || (st.picks[p.key] = []);
   box.appendChild(el("label", null, `${p.label} (${chosen.length}/${max})`));
-  chosen.forEach((id, i) => box.appendChild(memberCard(a, p, chosen, id, i)));
-  if (p.saved) box.appendChild(savedRow(a, p, chosen, max));
-  if (chosen.length < max) {
-    const input = el("input", "search");
-    input.type = "search";
-    input.placeholder = "Escribe para buscar (en inglés)…";
-    input.autocomplete = "off";
-    input.dataset.pick = p.key;
-    input.value = st.query[p.key] || "";   // lo escrito sobrevive a cada redibujado
-    const list = el("div", "sugg");
-    let seq = 0;
-    const refresh = async () => {
-      const mine = ++seq;
-      const all = await loadSpecies(fmtFor(a));
-      if (mine !== seq) return;              // llegó una búsqueda más reciente
-      const q = norm(input.value);
-      const taken = new Set(chosen);
-      const hits = [];
-      for (const s of all) {
-        if (taken.has(s[0])) continue;
-        if (!q || norm(s[1]).includes(q) || norm(s[0]).includes(q)) hits.push(s);
-        if (hits.length >= 8) break;
-      }
-      list.innerHTML = "";
-      if (!q) list.appendChild(el("span", "hint", "Más usados según PvPoke:"));
-      for (const [id, name, rank, types] of hits) {
-        const b = btn("sugg-btn", null, () => { chosen.push(id); st.query[p.key] = ""; render(); });
-        b.append(el("span", null, name), el("small", null, `#${rank} · ${types}`));
-        list.appendChild(b);
-      }
-      if (!hits.length) list.appendChild(el("span", "hint", "Sin resultados en este formato."));
-    };
-    input.oninput = () => { st.query[p.key] = input.value; refresh(); };
-    box.append(input, list);
-    refresh();
+  if (chosen.length >= 2 && !p.single && !st.editTeam) {
+    box.appendChild(el("p", "hint", "⇄ cambia un Pokémon por otro en su lugar · ✎ sus ataques · ✕ lo quita."));
   }
+  chosen.forEach((id, i) => {
+    box.appendChild(memberCard(a, p, chosen, id, i));
+    if (st.replacing && st.replacing.key === p.key && st.replacing.index === i) box.appendChild(searchBox(a, p, chosen, i));
+  });
+  if (p.saved && !st.editTeam) box.appendChild(savedRow(a, p, chosen, max));
+  if (chosen.length < max && !st.replacing) box.appendChild(searchBox(a, p, chosen, null));
   return box;
 }
 
@@ -261,8 +327,14 @@ function memberCard(a, p, chosen, id, i) {
       st.editing = open ? null : key; render();
     }));
   }
+  const replacingMe = st.replacing && st.replacing.key === p.key && st.replacing.index === i;
+  tools.appendChild(btn("mini" + (replacingMe ? " on" : ""), "⇄", () => {
+    st.replacing = replacingMe ? null : { key: p.key, index: i }; render();
+    if (!replacingMe) requestAnimationFrame(() => sheet.querySelector(`input[data-replace="${i}"]`)?.scrollIntoView({ block: "center" }));
+  }));
   tools.appendChild(btn("mini", "✕", () => {
-    chosen.splice(i, 1); delete movesFor(p.key)[id]; if (st.editing === key) st.editing = null; render();
+    chosen.splice(i, 1); delete movesFor(p.key)[id]; if (st.editing === key) st.editing = null;
+    st.replacing = null; render();
   }));
   head.appendChild(tools);
   card.appendChild(head);
@@ -409,7 +481,7 @@ function followups(teams, args) {
   return box;
 }
 
-function openWith(actionId, format, members, editAll = false, movesMap = null) {
+function openWith(actionId, format, members, editAll = false, movesMap = null, teamName = null) {
   const a = action(actionId);
   st.action = actionId;
   if (format && !a.fixedFormat) st.format = format;
@@ -417,13 +489,16 @@ function openWith(actionId, format, members, editAll = false, movesMap = null) {
     st.picks[a.picks[0].key] = members.slice(0, a.picks[0].max(fmtFor(a)));
     st.pickMoves[a.picks[0].key] = clone(movesMap);
   }
-  st.editing = editAll ? "all" : null;
-  st.saveHint = editAll;
+  // con 6 Pokémon los editores desplegados ocupan demasiado: se abren de a uno con ✎
+  st.editing = editAll && members.length <= 3 ? "all" : null;
+  st.saveHint = editAll && !teamName;
+  st.editTeam = teamName ? { name: teamName, saved: false } : null;
+  st.replacing = null;
   openAssistant();
 }
 
 async function openAssistant(actionId) {
-  if (actionId) { st.action = actionId; st.editing = null; st.saveHint = false; }
+  if (actionId) { st.action = actionId; st.editing = null; st.saveHint = false; st.editTeam = null; st.replacing = null; }
   const a = action();
   if (a.onlyPP && !isPP(st.format)) st.format = "pp-championship";
   if (!otherFormats && pythonReady) {
@@ -481,7 +556,7 @@ function renderDrawer() {
       st.pickMoves.my_team = clone(t.moves);
       openAssistant("preview");
     }));
-    acts.appendChild(btn("mini", "✎ Ataques / Editar", () => openWith("team", t.format || "gbl-great", t.members, true, t.moves)));
+    acts.appendChild(btn("mini", "✎ Editar (Pokémon y ataques)", () => openWith("team", t.format || "gbl-great", t.members, true, t.moves, t.name)));
     acts.appendChild(btn("mini danger-text", "🗑 Borrar", () => {
       if (confirm(`¿Borrar «${t.name}»?`)) { storeTeams(savedTeams().filter((x) => x.name !== t.name)); renderDrawer(); }
     }));
@@ -505,6 +580,8 @@ const HELP_MD = `### Cómo usar el Coach PvP
 **Botones** (modo gratis, sin cuentas):
 - **☰ Menú** (arriba): todas las acciones, tus equipos guardados con acciones rápidas, ayuda y ajustes.
 - **▦** junto al cuadro de texto, o los botones de abajo: abren el **asistente**. Eliges acción, formato y Pokémon tocando; con **✎ ataques** cambias el rápido y los cargados (★ = élite).
+- En cada Pokémon elegido: **⇄** lo cambia por otro en el mismo lugar, **✎** sus ataques, **✕** lo quita.
+- **Editar un equipo guardado**: ☰ → Mis equipos → el equipo → **✎ Editar (Pokémon y ataques)**; cambias lo que quieras y tocas **💾 Guardar cambios** (o «Como nuevo…» para guardar una copia).
 - Bajo cada resultado aparecen botones para **seguir trabajando** con ese equipo: guardar, analizar, fortalezas, ¿a quién cambio?, practicar en GBL o editar.
 
 **Acciones**
