@@ -135,7 +135,7 @@ En la app, los accesos rápidos y el botón ▦ abren un asistente en el que tod
   resultados devuelven los ataques exactos de cada equipo, de modo que los botones de seguimiento los conservan.
 - **☰ Menú** lateral: todas las acciones, «Mis equipos» con acciones directas sobre cada uno (analizar,
   fortalezas, ¿a quién cambio?, completar, practicar en GBL, qué 3 llevar, editar, borrar), ayuda y ajustes.
-- **Botones bajo cada resultado:** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o «✎ Ataques /
+- **Botones bajo cada resultado (para todos los equipos o tríos propuestos; desde el 6.º, en un desplegable):** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o «✎ Ataques /
   Guardar» (abre el equipo con los selectores de ataques desplegados para ajustarlos y guardarlo).
 - **Cantidad:** «Armar equipo» propone 3, 5 o 10 alternativas; «Practicar en GBL» muestra 3, 5, 10 o los 20
   tríos posibles con 6 Pokémon (C(6,3) = 20), del mejor al peor.

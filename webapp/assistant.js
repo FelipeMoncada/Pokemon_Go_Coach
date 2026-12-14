@@ -462,21 +462,29 @@ function runOnTeam(actionId, members, format, label, movesMap) {
 // Botones bajo cada resultado para seguir trabajando con los equipos que aparecen en él
 function followups(teams, args) {
   const box = el("div", "followups");
-  const shown = teams.slice(0, 5);
-  if (teams.length > shown.length) box.appendChild(el("span", "hint", `Botones para los ${shown.length} primeros; los demás puedes abrirlos con «Analizar equipo».`));
-  for (const t of shown) {
-    const row = el("div", "fu-row");
-    row.appendChild(el("span", "fu-label", t.label));
+  const row = (t) => {
+    const r = el("div", "fu-row");
+    const lab = el("span", "fu-label", t.label);
+    r.appendChild(lab);
+    r.appendChild(el("span", "fu-members", t.members.map(pretty).join(", ")));
     const size = t.members.length;
-    row.appendChild(btn("mini", "💾 Guardar", (e) => {
+    r.appendChild(btn("mini", "💾 Guardar", (e) => {
       if (saveTeam(t.members, t.format, t.moves, t.label)) { e.target.textContent = "✓ Guardado"; e.target.disabled = true; }
     }));
-    if (size >= 1) row.appendChild(btn("mini", "📊 Analizar", () => runOnTeam("team", t.members, t.format, t.label, t.moves)));
-    if (size >= 2) row.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label, t.moves)));
-    if (size >= 2) row.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label, t.moves)));
-    if (size >= 4 || isPP(t.format)) row.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label, t.moves)));
-    row.appendChild(btn("mini", "✎ Ataques / Guardar", () => openWith("team", t.format, t.members, true, t.moves)));
-    box.appendChild(row);
+    if (size >= 1) r.appendChild(btn("mini", "📊 Analizar", () => runOnTeam("team", t.members, t.format, t.label, t.moves)));
+    if (size >= 2) r.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label, t.moves)));
+    if (size >= 2) r.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label, t.moves)));
+    if (size >= 4 || isPP(t.format)) r.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label, t.moves)));
+    r.appendChild(btn("mini", "✎ Ataques / Guardar", () => openWith("team", t.format, t.members, true, t.moves)));
+    return r;
+  };
+  // Los 5 primeros a la vista; el resto (todos, sin límite) dentro de un desplegable para no llenar la pantalla
+  teams.slice(0, 5).forEach((t) => box.appendChild(row(t)));
+  if (teams.length > 5) {
+    const more = el("details", "fu-more");
+    more.appendChild(el("summary", null, `Ver botones de los otros ${teams.length - 5} (${teams[5].label} a ${teams[teams.length - 1].label})`));
+    teams.slice(5).forEach((t) => more.appendChild(row(t)));
+    box.appendChild(more);
   }
   return box;
 }
