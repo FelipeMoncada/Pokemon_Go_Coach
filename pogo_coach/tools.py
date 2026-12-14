@@ -216,7 +216,7 @@ class Toolbox:
     def build_team(self, seeds: list[dict | str], format: str | None = None, alternatives: int = 3) -> dict[str, Any]:
         from .teambuilder import build_team
         fmt = self._fmt(format)
-        return build_team(self.gm, fmt, [self._build(fmt, s) for s in seeds], alternatives=max(1, min(int(alternatives), 10)))
+        return build_team(self.gm, fmt, [self._build(fmt, s) for s in seeds], alternatives=max(1, min(int(alternatives), 20)))
 
     def improve_team(self, team: list[dict | str], format: str | None = None) -> dict[str, Any]:
         from .teambuilder import improve_team
@@ -317,7 +317,7 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                                   "con candidatos y pesos del ranking de PvPoke y roles lead/switch/closer en GBL.",
                    "parameters": {"type": "object", "properties": {
                        "seeds": {"type": "array", "items": _POKEMON_SPEC}, "format": _FORMAT,
-                       "alternatives": {"type": "integer", "description": "cuántas alternativas (1-10)"}},
+                       "alternatives": {"type": "integer", "description": "cuántas alternativas (1-20)"}},
                        "required": ["seeds"]}},
     "improve_team": {"description": "Indica qué miembro aporta menos al equipo y por cuál conviene sustituirlo (con el cambio en cobertura).",
                      "parameters": {"type": "object", "properties": {

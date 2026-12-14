@@ -137,12 +137,21 @@ En la app, los accesos rápidos y el botón ▦ abren un asistente en el que tod
   fortalezas, ¿a quién cambio?, completar, practicar en GBL, qué 3 llevar, editar, borrar), ayuda y ajustes.
 - **Botones bajo cada resultado (para todos los equipos o tríos propuestos; desde el 6.º, en un desplegable):** guardar, analizar, fortalezas, ¿cambio?, practicar en GBL o «✎ Ataques /
   Guardar» (abre el equipo con los selectores de ataques desplegados para ajustarlos y guardarlo).
-- **Cantidad:** «Armar equipo» propone 3, 5 o 10 alternativas; «Practicar en GBL» muestra 3, 5, 10 o los 20
+- **Cantidad:** «Armar equipo» propone 3, 5, 10 o 20 alternativas; «Practicar en GBL» muestra 3, 5, 10 o los 20
   tríos posibles con 6 Pokémon (C(6,3) = 20), del mejor al peor.
 - Todos los resultados muestran el set completo de cada miembro (rápido y dos cargados). Algunas especies solo
   pueden aprender un cargado en el juego (en Super Ball: Pyukumuku, Mirror Coat; y Unown), y se avisa.
 
 El asistente llama directamente a las herramientas (`browser.run_tool`), sin pasar por el intérprete de texto.
+
+## Conversaciones
+
+- La conversación actual se guarda en el teléfono (`localStorage`) y sigue ahí al cerrar y reabrir la app, con
+  sus botones de seguimiento.
+- «＋» empieza una conversación nueva **sin borrar la anterior**: la archiva (con «↶ Deshacer» al instante) y
+  quedan las últimas 15 en ☰ → Conversaciones anteriores, desde donde se abren o borran. Abrir una archivada
+  archiva a su vez la actual. Si el almacenamiento se llena, se descartan primero las archivadas más antiguas.
+- Con IA, una conversación recuperada se ve completa pero el modelo no recuerda su contexto.
 
 ## Construcción y corrección de equipos (`pogo_coach/teambuilder.py`)
 

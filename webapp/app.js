@@ -127,8 +127,100 @@ function renderMarkdown(src) {
 }
 
 // ---------- mensajes ----------
-function addMsg(kind, content, meta) {
+// ---------- conversación persistente ----------
+// La conversación actual se guarda en el teléfono (sobrevive a cerrar la app). «+» la archiva en vez de borrarla;
+// las archivadas se recuperan desde ☰ → Conversaciones anteriores. Se guardan como máximo ARCH_MAX.
+const LS_CONV = "pogo.conv.current", LS_ARCH = "pogo.conv.archive";
+const ARCH_MAX = 15, MSG_MAX = 120;
+const newConv = () => ({ id: Date.now().toString(36), started: new Date().toISOString(), msgs: [] });
+function loadJSON(k, def) { try { return JSON.parse(localStorage.getItem(k)) ?? def; } catch { return def; } }
+let conv = loadJSON(LS_CONV, null) || newConv();
+let storageWarned = false;
+
+function persist(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch {
+    // sin espacio: se descartan las conversaciones archivadas más antiguas y se reintenta
+    const arch = loadJSON(LS_ARCH, []);
+    while (arch.length) {
+      arch.pop();
+      try { localStorage.setItem(LS_ARCH, JSON.stringify(arch)); localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { /* sigue recortando */ }
+    }
+    if (!storageWarned) { storageWarned = true; console.warn("Sin espacio para guardar la conversación"); }
+    return false;
+  }
+}
+function saveConv() {
+  if (conv.msgs.length > MSG_MAX) conv.msgs = conv.msgs.slice(-MSG_MAX);
+  persist(LS_CONV, conv);
+}
+function convTitle(c) {
+  const first = c.msgs.find((m) => m.k === "me");
+  return first ? first.t.slice(0, 70) : "(sin preguntas)";
+}
+function archiveCurrent() {
+  if (!conv.msgs.some((m) => m.k === "me")) return null;
+  const arch = loadJSON(LS_ARCH, []);
+  const entry = { ...conv, title: convTitle(conv), archived: new Date().toISOString() };
+  arch.unshift(entry);
+  persist(LS_ARCH, arch.slice(0, ARCH_MAX));
+  return entry;
+}
+function archivedConvs() { return loadJSON(LS_ARCH, []); }
+function deleteArchived(id) { persist(LS_ARCH, archivedConvs().filter((c) => c.id !== id)); }
+
+// Dibuja la conversación guardada (con sus botones de seguimiento)
+function drawConv() {
+  log.innerHTML = "";
+  if (!conv.msgs.length) { welcome(); return; }
+  conv.msgs.forEach((m, i) => {
+    const d = addMsg(m.k, m.t, m.m, { noRecord: true });
+    d.dataset.idx = i;
+    if (m.teams && window.renderFollowups) d.appendChild(window.renderFollowups(m.teams));
+  });
+}
+function startNewConv(undoable = true) {
+  const archived = archiveCurrent();
+  conv = newConv();
+  saveConv();
+  drawConv();
+  if (pythonReady) rpc("reset").catch(() => {});
+  if (archived && undoable) {
+    const n = addMsg("note", "La conversación anterior quedó guardada en ☰ → Conversaciones anteriores.", null, { noRecord: true });
+    const undo = document.createElement("button");
+    undo.type = "button"; undo.className = "mini"; undo.textContent = "↶ Deshacer";
+    undo.onclick = () => restoreConv(archived.id, false);
+    n.appendChild(document.createElement("br"));
+    n.appendChild(undo);
+  }
+}
+// Abre una conversación archivada; la actual (si tiene preguntas) se archiva para no perderla
+function restoreConv(id, archiveCurrentFirst = true) {
+  const target = archivedConvs().find((c) => c.id === id);
+  if (!target) return;
+  deleteArchived(id);
+  if (archiveCurrentFirst) archiveCurrent();
+  conv = { id: target.id, started: target.started, msgs: target.msgs };
+  saveConv();
+  drawConv();
+  if (pythonReady) rpc("reset").catch(() => {});
+  if (hasAI()) addMsg("note", "Conversación recuperada. La IA no recuerda lo anterior; los botones y equipos sí funcionan.", null, { noRecord: true });
+}
+window.convApi = { archivedConvs, restoreConv, deleteArchived, startNewConv };
+
+function setMsgTeams(d, teams) {
+  const i = Number(d.dataset.idx);
+  if (!Number.isNaN(i) && conv.msgs[i]) { conv.msgs[i].teams = teams; saveConv(); }
+}
+
+function addMsg(kind, content, meta, opts = {}) {
+  if (!opts.noRecord) {
+    conv.msgs.push({ k: kind, t: content, m: meta || null });
+    saveConv();
+  }
   const d = document.createElement("div");
+  if (!opts.noRecord) d.dataset.idx = conv.msgs.length - 1;
   d.className = "msg " + kind;
   if (kind === "ai") d.innerHTML = renderMarkdown(content);
   else d.textContent = content;
@@ -335,22 +427,22 @@ dlg.addEventListener("close", async () => {
 // cerrar tocando fuera de la hoja
 dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 
-$("btn-new").onclick = async () => {
-  if (busy) return;
-  log.innerHTML = "";
-  if (pythonReady) await rpc("reset").catch(() => {});
-  welcome();
-};
+$("btn-new").onclick = () => { if (!busy) startNewConv(); };
 
 function welcome() {
   addMsg("ai", hasAI()
     ? "Hola. Puedo analizar equipos de **GO Battle League** (3) y **Play! Pokémon** (6, eliges 3), consultar rankings de PvPoke y simular combates. Dime tu equipo y el formato."
-    : "Hola. Toca **☰** (arriba) para ver todas las opciones y tus equipos, o un botón de abajo para abrir el asistente y elegir todo con toques (incluidos los ataques). **❓ Ayuda** explica cada función. También puedes escribir en español, por ejemplo «arma un equipo con Medicham». Funciona gratis y sin cuentas.");
+    : "Hola. Toca **☰** (arriba) para ver todas las opciones y tus equipos, o un botón de abajo para abrir el asistente y elegir todo con toques (incluidos los ataques). **❓ Ayuda** explica cada función. También puedes escribir en español, por ejemplo «arma un equipo con Medicham». Funciona gratis y sin cuentas.", null, { noRecord: true });
 }
 
 // ---------- arranque ----------
 async function start(first = true) {
-  if (first) { renderChips(); welcome(); }
+  if (first) {
+    renderChips();
+    // se dibuja cuando assistant.js ya cargó (los botones de seguimiento viven allí)
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", drawConv, { once: true });
+    else drawConv();
+  }
   const t0 = performance.now();
   try {
     lastInfo = await rpc("init");
@@ -359,7 +451,7 @@ async function start(first = true) {
     console.info(`Motor listo en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   } catch (err) {
     setStatus("No se pudo iniciar", true);
-    const d = addMsg("error", humanError(err.message) + "\n\nToca aquí para reintentar.");
+    const d = addMsg("error", humanError(err.message) + "\n\nToca aquí para reintentar.", null, { noRecord: true });
     d.style.cursor = "pointer";
     d.onclick = () => { d.remove(); setStatus("Reintentando…"); start(false); };
   }

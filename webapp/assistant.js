@@ -15,7 +15,7 @@ const ACTIONS = [
   { id: "build", label: "Armar equipo", icon: "🧩", tool: "build_team",
     hint: "Elige uno o más Pokémon base (hasta 2 en GBL, 5 en Play! Pokémon) y te propongo equipos completos.",
     picks: [{ key: "seeds", label: "Pokémon base", min: 1, max: (f) => teamSize(f) - 1 }],
-    count: { key: "alts", label: "Cuántos equipos proponer", options: [3, 5, 10] },
+    count: { key: "alts", label: "Cuántos equipos proponer", options: [3, 5, 10, 20] },
     extra: () => ({ alternatives: st.alts }) },
   { id: "team", label: "Analizar equipo", icon: "📊", tool: "analyze_team",
     picks: [{ key: "team", label: "Tu equipo", min: 1, max: teamSize, saved: true }] },
@@ -183,7 +183,7 @@ function render() {
     sheet.appendChild(el("label", null, a.count.label));
     const cr = el("div", "chips-row");
     for (const n of a.count.options) {
-      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), n === 20 ? "20 (todos)" : String(n),
+      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), n === 20 && a.id === "practice" ? "20 (todos)" : String(n),
                          () => { st[a.count.key] = n; render(); }));
     }
     sheet.appendChild(cr);
@@ -412,7 +412,10 @@ async function runTool(summary, tool, args) {
     const r = await rpc("run_tool", tool, JSON.stringify(args));
     typing.remove();
     const msg = addMsg("cmd", r.reply, `${r.seconds} s`);
-    if (r.teams && r.teams.length) msg.appendChild(followups(r.teams, args));
+    if (r.teams && r.teams.length) {
+      msg.appendChild(followups(r.teams, args));
+      setMsgTeams(msg, r.teams);   // se guardan con la conversación para volver a dibujar los botones
+    }
   } catch (err) {
     typing.remove();
     addMsg("error", humanError(err.message));
@@ -572,11 +575,25 @@ function renderDrawer() {
     body.appendChild(card);
   }
 
+  body.appendChild(el("h3", null, "Conversaciones anteriores"));
+  const convs = window.convApi.archivedConvs();
+  if (!convs.length) body.appendChild(el("p", "hint", "Al tocar «+» la conversación actual se guarda aquí (hasta 15)."));
+  for (const c of convs) {
+    const rowc = el("div", "conv-row");
+    const when = new Date(c.archived || c.started).toLocaleString("es", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    const open = btn("conv-open", null, () => { closeDrawer(); window.convApi.restoreConv(c.id); });
+    open.append(el("span", null, c.title), el("small", null, `${when} · ${c.msgs.length} mensajes`));
+    rowc.append(open, btn("mini danger-text", "🗑", () => {
+      if (confirm(`¿Borrar la conversación «${c.title}»?`)) { window.convApi.deleteArchived(c.id); renderDrawer(); }
+    }));
+    body.appendChild(rowc);
+  }
+
   body.appendChild(el("h3", null, "General"));
   const gen = el("div", "drawer-grid");
   gen.appendChild(btn("drawer-btn", "❓ Ayuda", () => { closeDrawer(); showHelp(); }));
   gen.appendChild(btn("drawer-btn", "⚙️ Ajustes", () => { closeDrawer(); $("btn-settings").click(); }));
-  gen.appendChild(btn("drawer-btn", "🗨️ Nueva conversación", () => { closeDrawer(); $("btn-new").click(); }));
+  gen.appendChild(btn("drawer-btn", "🗨️ Nueva conversación", () => { closeDrawer(); window.convApi.startNewConv(); }));
   if (typeof SUPPORT_URL === "string" && SUPPORT_URL) {
     gen.appendChild(btn("drawer-btn", "♥ Apoyar el proyecto", () => window.open(SUPPORT_URL, "_blank", "noopener")));
   }
@@ -589,6 +606,7 @@ const HELP_MD = `### Cómo usar el Coach PvP
 - **☰ Menú** (arriba): todas las acciones, tus equipos guardados con acciones rápidas, ayuda y ajustes.
 - **▦** junto al cuadro de texto, o los botones de abajo: abren el **asistente**. Eliges acción, formato y Pokémon tocando; con **✎ ataques** cambias el rápido y los cargados (★ = élite).
 - En cada Pokémon elegido: **⇄** lo cambia por otro en el mismo lugar, **✎** sus ataques, **✕** lo quita.
+- **＋ (arriba)** empieza una conversación nueva; la actual **no se borra**: queda en ☰ → **Conversaciones anteriores** (y puedes deshacer al instante). La conversación también se conserva al cerrar la app.
 - **Editar un equipo guardado**: ☰ → Mis equipos → el equipo → **✎ Editar (Pokémon y ataques)**; cambias lo que quieras y tocas **💾 Guardar cambios** (o «Como nuevo…» para guardar una copia).
 - Bajo cada resultado aparecen botones para **seguir trabajando** con ese equipo: guardar, analizar, fortalezas, ¿a quién cambio?, practicar en GBL o editar.
 
@@ -614,4 +632,5 @@ $("btn-menu").onclick = openDrawer;
 $("assistant").addEventListener("click", (e) => { if (e.target === $("assistant")) $("assistant").close(); });
 drawer.addEventListener("click", (e) => { if (e.target === drawer) closeDrawer(); });
 window.openAssistant = openAssistant;
+window.renderFollowups = (teams) => followups(teams);
 window.showHelp = showHelp;

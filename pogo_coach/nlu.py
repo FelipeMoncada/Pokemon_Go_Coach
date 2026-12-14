@@ -308,7 +308,7 @@ def answer(tb: Toolbox, text: str) -> str:
                                                                       {"team": p.pokemon, "format": fmt}))
     if p.intent == "build":
         return head + "\n\n" + render("build_team", tb.call("build_team", {"seeds": p.pokemon, "format": fmt,
-                                                                             "alternatives": min(p.n or 3, 10)}))
+                                                                             "alternatives": min(p.n or 3, 20)}))
     if p.intent == "improve":
         return head + "\n\n" + render("improve_team", tb.call("improve_team", {"team": p.pokemon[:6], "format": fmt}))
     if p.intent == "report":
