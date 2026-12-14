@@ -18,7 +18,8 @@ def _chat(args) -> int:
     if provider not in PROVIDERS:
         print(f"Proveedor desconocido: {provider}. Opciones: {', '.join(PROVIDERS)}")
         return 2
-    agent = make_agent(provider, tb, args.model or config.llm_model(provider), config.llm_api_key(provider))
+    agent = make_agent(provider, tb, args.model or config.llm_model(provider), config.llm_api_key(provider),
+                       config.llm_base_url())
     use_ai = bool(agent.api_key) and not args.no_ai
     print(f"Coach PvP de Pokémon GO — {f'IA: {provider} / {agent.model}' if use_ai else 'modo gratis sin IA'}")
     print("Pregunte en español (p. ej. «analiza mi equipo: Medicham, Azumarill, Registeel»); /ayuda para los comandos,"
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="pogo_coach", description="Coach PvP de Pokémon GO (GBL y Play! Pokémon)")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("chat", help="chat interactivo (IA si hay GEMINI_API_KEY)")
-    s.add_argument("--provider", default=None, help="gemini, groq u openrouter (por defecto LLM_PROVIDER o gemini)")
+    s.add_argument("--provider", default=None, help="gemini, anthropic, groq, openrouter, openai, mistral, deepseek, xai, cerebras, together o custom (LLM_BASE_URL)")
     s.add_argument("--model", default=None)
     s.add_argument("--no-ai", action="store_true")
     s.add_argument("-v", "--verbose", action="store_true", help="mostrar llamadas a herramientas")
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         from .agent import LLMError, list_models
         try:
             prov = args.provider or config.llm_provider()
-            for m in list_models(config.llm_api_key(prov), prov):
+            for m in list_models(config.llm_api_key(prov), prov, config.llm_base_url()):
                 print(f"{m['name']:<45} {m['displayName'] or ''}")
         except LLMError as exc:
             print(exc, file=sys.stderr)

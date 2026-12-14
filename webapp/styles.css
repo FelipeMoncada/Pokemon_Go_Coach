@@ -177,3 +177,5 @@ a { color: var(--accent); }
   padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg);
   font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .conv-open small { color: var(--muted); font-size: 12px; }
+.row input[list] { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; }

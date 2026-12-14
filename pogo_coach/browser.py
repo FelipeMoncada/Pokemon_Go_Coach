@@ -56,14 +56,17 @@ def command(line: str) -> str:
     return _ok({"reply": out, "seconds": round(time.time() - t0, 2)})
 
 
-def chat(message: str, api_key: str, model: str, provider: str = "gemini") -> str:
+def chat(message: str, api_key: str, model: str, provider: str = "gemini", base_url: str = "") -> str:
     global _agent, _agent_provider
     if not api_key:
         return _err("Falta la clave del proveedor de IA (Ajustes).")
+    if provider not in PROVIDERS:
+        return _err(f"Proveedor desconocido: {provider}")
+    key = f"{provider}|{base_url}"
     try:
-        if _agent is None or _agent_provider != provider:
-            _agent = make_agent(provider, _tb(), model or None, api_key)
-            _agent_provider = provider
+        if _agent is None or _agent_provider != key:
+            _agent = make_agent(provider, _tb(), model or None, api_key, base_url or None)
+            _agent_provider = key
     except LLMError as exc:
         return _err(str(exc))
     _agent.api_key = api_key
@@ -82,9 +85,9 @@ def reset() -> str:
     return _ok(True)
 
 
-def models(api_key: str, provider: str = "gemini") -> str:
+def models(api_key: str, provider: str = "gemini", base_url: str = "") -> str:
     try:
-        return _ok(list_models(api_key, provider))
+        return _ok(list_models(api_key, provider, base_url or None))
     except LLMError as exc:
         return _err(str(exc))
 

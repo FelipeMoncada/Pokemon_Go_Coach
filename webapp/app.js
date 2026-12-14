@@ -1,21 +1,27 @@
 "use strict";
 /* Hilo principal: interfaz de chat, ajustes y comunicación con el worker de Python. */
 
+const PAID = "De pago: necesita saldo en la cuenta del proveedor; revisa sus precios.";
 const PROVIDERS = {
   none: { hint: "Respondo preguntas en español con reglas y los datos de PvPoke, sin IA ni cuentas. Para explicaciones más libres, elige un proveedor." },
-  groq: { model: "openai/gpt-oss-20b", keyUrl: "https://console.groq.com/keys",
-          hint: "Plan gratuito sin tarjeta, con límites por minuto y por día. Crea la clave en console.groq.com/keys." },
-  openrouter: { model: "openrouter/free", keyUrl: "https://openrouter.ai/keys",
-          hint: "Modelos «:free» sin costo (límite diario bajo en cuentas sin saldo). Crea la clave en openrouter.ai/keys." },
-  gemini: { model: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey",
-          hint: "Plan gratuito de Google AI Studio (sin saldo, con límites). Crea la clave en aistudio.google.com/apikey." },
+  groq: { model: "openai/gpt-oss-20b", hint: "Plan gratuito sin tarjeta, con límites por minuto y por día. Clave en console.groq.com/keys." },
+  openrouter: { model: "openrouter/free", hint: "Un solo acceso a modelos de muchas empresas. Los «:free» no cuestan (límite diario bajo sin saldo); el resto, según su precio. Clave en openrouter.ai/keys." },
+  gemini: { model: "gemini-flash-latest", hint: "Plan gratuito de Google AI Studio, con límites. Clave en aistudio.google.com/apikey." },
+  anthropic: { model: "claude-opus-5-5", hint: "Claude. " + PAID + " Clave en la Claude Console (platform.claude.com). Para gastar menos, toca «Cargar» y elige un modelo Haiku o Sonnet." },
+  openai: { model: "", hint: "ChatGPT. " + PAID + " Clave en platform.openai.com/api-keys. Toca «Cargar» para elegir modelo." },
+  mistral: { model: "mistral-small-latest", hint: "Revisa en console.mistral.ai si tu plan tiene uso gratuito. Clave en console.mistral.ai." },
+  deepseek: { model: "deepseek-chat", hint: PAID + " Clave en platform.deepseek.com." },
+  xai: { model: "", hint: "Grok. " + PAID + " Clave en console.x.ai. Toca «Cargar» para elegir modelo." },
+  cerebras: { model: "", hint: "Revisa en cloud.cerebras.ai si tu plan tiene uso gratuito. Toca «Cargar» para elegir modelo." },
+  together: { model: "", hint: "Muchos modelos abiertos. " + PAID + " Clave en api.together.ai. Toca «Cargar» para elegir modelo." },
+  custom: { model: "", hint: "Cualquier servicio compatible con la API de OpenAI: escribe su URL base, la clave y el id del modelo." },
 };
 // Enlace de apoyo (donaciones). Vacío = el botón no aparece. Ver README, sección «Apoyar el proyecto».
 const SUPPORT_URL = "https://link.mercadopago.cl/felipealbarran";
 const SUPPORT_LABEL = "Apoyar el proyecto (Mercado Pago)";
 
 const LS = {
-  provider: "pogo.provider",
+  provider: "pogo.provider", base: "pogo.base.custom",
   key: (p) => "pogo.key." + p, model: (p) => "pogo.model." + p, models: (p) => "pogo.models." + p,
 };
 // migración desde la versión que solo admitía Gemini
@@ -58,6 +64,7 @@ function rpc(fn, ...args) {
 const getProvider = () => localStorage.getItem(LS.provider) || "none";
 const getKey = (p = getProvider()) => (p === "none" ? "" : localStorage.getItem(LS.key(p)) || "");
 const getModel = (p = getProvider()) => localStorage.getItem(LS.model(p)) || (PROVIDERS[p] && PROVIDERS[p].model) || "";
+const getBase = (p = getProvider()) => (p === "custom" ? localStorage.getItem(LS.base) || "" : "");
 const hasAI = () => getProvider() !== "none" && getKey().length > 0;
 
 function setStatus(text, warn = false) {
@@ -66,7 +73,7 @@ function setStatus(text, warn = false) {
 }
 
 function readyStatus(info) {
-  const mode = hasAI() ? `IA: ${getModel()}` : "Modo gratis";
+  const mode = hasAI() ? `IA: ${getModel() || "elige un modelo en ⚙"}` : "Modo gratis";
   setStatus(`${mode} · datos ${info && info.gamemaster ? info.gamemaster.slice(0, 10) : "?"}`);
 }
 let lastInfo = null;
@@ -259,7 +266,7 @@ async function send(text) {
       typing.remove();
       addMsg("cmd", r.reply, `${r.seconds} s`);
     } else {
-      const r = await rpc("chat", text, getKey(), getModel(), getProvider());
+      const r = await rpc("chat", text, getKey(), getModel(), getProvider(), getBase());
       typing.remove();
       const tools = (r.toolCalls || []).map((c) => c.name + (c.error ? " (error)" : "")).join(", ");
       addMsg("ai", r.reply || "(respuesta vacía)", `${r.seconds} s` + (tools ? ` · herramientas: ${tools}` : ""));
@@ -340,21 +347,31 @@ function renderChips() {
 // ---------- diálogo de ajustes ----------
 const dlg = $("settings"), keyInput = $("key"), modelSel = $("model"), provSel = $("provider");
 
+// El modelo se elige de la lista («Cargar») o se escribe su id con «Escribir otro id…»
+const OTHER = "__other__";
 function fillModels(p, list) {
   const current = getModel(p);
-  const names = Array.from(new Set([current, ...(list || [])].filter(Boolean)));
+  const names = Array.from(new Set([...(list || []), current].filter(Boolean)));
   modelSel.innerHTML = "";
-  for (const n of names) {
-    const o = document.createElement("option");
-    o.value = o.textContent = n;
-    modelSel.appendChild(o);
-  }
-  modelSel.value = current;
+  if (!names.length) modelSel.appendChild(new Option("— toca «Cargar» —", ""));
+  for (const n of names) modelSel.appendChild(new Option(n, n));
+  modelSel.appendChild(new Option("✎ Escribir otro id…", OTHER));
+  modelSel.value = current || (names.length ? names[0] : "");
+  $("model-other").value = "";
+  $("model-other-row").hidden = true;
 }
+modelSel.onchange = () => {
+  const other = modelSel.value === OTHER;
+  $("model-other-row").hidden = !other;
+  if (other) $("model-other").focus();
+};
+const chosenModel = () => (modelSel.value === OTHER ? $("model-other").value.trim() : modelSel.value);
 function showProvider(p) {
   $("provider-hint").textContent = PROVIDERS[p].hint;
   $("ai-fields").hidden = p === "none";
+  $("base-row").hidden = p !== "custom";
   if (p === "none") return;
+  $("base").value = localStorage.getItem(LS.base) || "";
   keyInput.value = getKey(p);
   keyInput.type = "password";
   $("toggle-key").textContent = "Ver";
@@ -386,12 +403,13 @@ $("load-models").onclick = async () => {
   if (!pythonReady) { $("models-msg").textContent = "El motor aún está cargando."; return; }
   $("models-msg").textContent = "Consultando…";
   try {
-    let list = (await rpc("models", key, p)).map((m) => m.name);
+    let list = (await rpc("models", key, p, p === "custom" ? $("base").value.trim() : "")).map((m) => m.name);
     if (p === "gemini") list = list.filter((n) => /gemini/i.test(n) && !/embedding|image|tts|audio|live/i.test(n));
     localStorage.setItem(LS.models(p), JSON.stringify(list));
     fillModels(p, list);
+    if (!getModel(p) && list.length) modelSel.value = list[0];
     $("models-msg").textContent = `Clave válida. ${list.length} modelos disponibles` +
-      (p === "openrouter" ? " (gratis y con soporte de herramientas)." : ".");
+      (p === "openrouter" ? " (gratis y con soporte de herramientas)." : ". Elígelo en el menú «Modelo».");
   } catch (e) { $("models-msg").textContent = humanError(e.message); }
 };
 $("update-data").onclick = async () => {
@@ -418,7 +436,9 @@ dlg.addEventListener("close", async () => {
   if (p !== "none") {
     const k = keyInput.value.trim();
     k ? localStorage.setItem(LS.key(p), k) : localStorage.removeItem(LS.key(p));
-    if (modelSel.value) localStorage.setItem(LS.model(p), modelSel.value);
+    const m = (chosenModel() || "").trim();
+    m ? localStorage.setItem(LS.model(p), m) : localStorage.removeItem(LS.model(p));
+    if (p === "custom") localStorage.setItem(LS.base, $("base").value.trim());
   }
   if (changed && pythonReady) await rpc("reset").catch(() => {});
   renderChips();

@@ -59,9 +59,23 @@
     <div class="row">
       <select id="provider">
         <option value="none">Sin IA (gratis, sin cuenta)</option>
-        <option value="groq">Groq (gratis con cuenta)</option>
-        <option value="openrouter">OpenRouter (modelos gratis con cuenta)</option>
-        <option value="gemini">Google Gemini</option>
+        <optgroup label="Con plan gratuito (requieren cuenta)">
+          <option value="groq">Groq</option>
+          <option value="openrouter">OpenRouter (muchos modelos)</option>
+          <option value="gemini">Google Gemini</option>
+        </optgroup>
+        <optgroup label="Otros proveedores (revisa precios)">
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="openai">OpenAI (ChatGPT)</option>
+          <option value="mistral">Mistral</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="xai">xAI (Grok)</option>
+          <option value="cerebras">Cerebras</option>
+          <option value="together">Together AI</option>
+        </optgroup>
+        <optgroup label="Avanzado">
+          <option value="custom">Otro compatible con OpenAI (URL propia)</option>
+        </optgroup>
       </select>
     </div>
     <p id="provider-hint" class="hint"></p>
@@ -75,10 +89,22 @@
       <p class="hint">Se guarda solo en este teléfono (almacenamiento del navegador, sin cifrar) y se envía únicamente
         al proveedor elegido.</p>
 
+      <div id="base-row" hidden>
+        <label for="base">URL base de la API</label>
+        <div class="row">
+          <input id="base" type="url" autocomplete="off" spellcheck="false" placeholder="https://servidor/v1">
+        </div>
+        <p class="hint">Debe aceptar <code>/chat/completions</code> con herramientas (formato OpenAI) y permitir llamadas
+          desde el navegador (CORS). Debe empezar por https://.</p>
+      </div>
+
       <label for="model">Modelo</label>
       <div class="row">
         <select id="model"></select>
         <button id="load-models" type="button" class="ghost">Cargar</button>
+      </div>
+      <div class="row" id="model-other-row" hidden>
+        <input id="model-other" type="text" autocomplete="off" spellcheck="false" placeholder="escribe el id exacto del modelo">
       </div>
       <p id="models-msg" class="hint"></p>
     </div>

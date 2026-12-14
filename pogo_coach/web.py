@@ -49,7 +49,8 @@ def chat(body: ChatIn):
     if agent is None:
         if len(_sessions) > 200:
             _sessions.pop(next(iter(_sessions)))
-        agent = _sessions[sid] = make_agent(config.llm_provider(), _toolbox, config.llm_model(), config.llm_api_key())
+        agent = _sessions[sid] = make_agent(config.llm_provider(), _toolbox, config.llm_model(), config.llm_api_key(),
+                                                config.llm_base_url())
     try:
         turn = agent.ask(msg)
     except LLMError as exc:

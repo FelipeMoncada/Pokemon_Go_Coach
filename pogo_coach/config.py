@@ -35,6 +35,11 @@ def llm_api_key(provider: str | None = None) -> str | None:
     return os.environ.get(f"{provider.upper()}_API_KEY")
 
 
+def llm_base_url() -> str | None:
+    """URL base para el proveedor «custom» (cualquier API compatible con OpenAI)."""
+    return os.environ.get("LLM_BASE_URL") or None
+
+
 def llm_model(provider: str | None = None) -> str | None:
     provider = provider or llm_provider()
     return GEMINI_MODEL if provider == "gemini" else os.environ.get("LLM_MODEL") or None

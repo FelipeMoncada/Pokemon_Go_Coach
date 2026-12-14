@@ -74,13 +74,25 @@ alias en español ("oscuro", "de Galar"), pero los ataques deben ir en inglés. 
 con comas), formato, intención (ranking, ficha, combate, counters, análisis, sugerencia, qué 3 llevar) y
 escudos. Siempre muestra qué entendió y no responde con datos parciales si no reconoce un nombre.
 
-**Proveedores de IA** (opcionales, para explicaciones libres): `gemini`, `groq` y `openrouter`, estos dos por API
-compatible con OpenAI. Groq tiene plan gratuito sin tarjeta; OpenRouter ofrece modelos «:free» con un límite
-diario bajo si la cuenta no tiene saldo. Los límites y catálogos cambian: «Cargar» en Ajustes lista los
-modelos vigentes (en OpenRouter solo los gratuitos con soporte de herramientas). En CLI/servidor:
-`LLM_PROVIDER=groq GROQ_API_KEY=… python -m pogo_coach chat` (o `OPENROUTER_API_KEY`, `LLM_MODEL`).
-Los modelos por defecto (`openai/gpt-oss-20b` en Groq, `openrouter/free`) no están verificados con una
-clave real. Los modelos pequeños gratuitos pueden usar mal las herramientas; el modo gratis es determinista.
+**Proveedores de IA** (opcionales, para explicaciones libres; la clave la pone cada usuario en ⚙ y queda solo
+en su teléfono). Todos se llaman directamente desde el navegador (CORS verificado el 14-dic-2026):
+
+| Proveedor | Clave `provider` | Formato | Modelo por defecto |
+|---|---|---|---|
+| Google Gemini | `gemini` | generateContent | `gemini-flash-latest` |
+| Anthropic (Claude) | `anthropic` | Messages API (`tool_use`/`tool_result`), con `fallbacks: "default"` en los modelos que lo admiten | `claude-opus-5-5` |
+| Groq, OpenRouter, OpenAI, Mistral, DeepSeek, xAI, Cerebras, Together | `groq`, `openrouter`, `openai`, `mistral`, `deepseek`, `xai`, `cerebras`, `together` | compatible con OpenAI | varía; vacío = elegir con «Cargar» |
+| Cualquier otro compatible con OpenAI | `custom` + URL base (https) | compatible con OpenAI | el que se escriba |
+
+- Claude se llama por HTTP directo y no con el SDK oficial `anthropic`: el coach corre en Pyodide dentro del
+  navegador, donde el SDK no funciona. Se usa la cabecera `anthropic-dangerous-direct-browser-access`.
+- Si un modelo rechaza `temperature` (algunos de razonamiento), se reintenta una vez sin ella.
+- Los catálogos y precios cambian: «Cargar» lista los modelos vigentes de la clave (en OpenRouter, solo los
+  gratuitos que admiten herramientas) y «✎ Escribir otro id…» permite cualquier id.
+- Planes gratuitos conocidos: Groq, OpenRouter (modelos «:free») y Gemini. El resto suele requerir saldo.
+- Modelos pequeños o gratuitos pueden usar mal las herramientas; el modo gratis es determinista.
+- CLI/servidor: `LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=… python -m pogo_coach chat` (o `OPENAI_API_KEY`,
+  `MISTRAL_API_KEY`…; `LLM_MODEL`; para `custom`, `LLM_BASE_URL` y `CUSTOM_API_KEY`).
 
 Ejemplos de preguntas al chat:
 - "Tengo Medicham y Azumarill para Super Ball, ¿qué tercero me conviene?"

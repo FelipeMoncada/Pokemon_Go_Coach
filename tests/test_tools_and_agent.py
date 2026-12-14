@@ -167,3 +167,69 @@ def test_openrouter_model_list_filters_free_tool_models(monkeypatch):
     monkeypatch.setattr(agent_mod.net, "get", lambda *a, **k: _FakeResp(payload))
     names = [m["name"] for m in agent_mod.list_models("k", "openrouter")]
     assert names == ["a/model:free", "openrouter/free"]
+
+
+def test_anthropic_agent_loop(tb, monkeypatch):
+    """Claude: tool_use -> tool_result en un mensaje de usuario -> texto final; contenido devuelto tal cual."""
+    sent = []
+
+    def fake_post(url, payload, headers=None, timeout=None):
+        sent.append((url, json.loads(json.dumps(payload)), headers))
+        last = payload["messages"][-1]
+        if isinstance(last["content"], str):
+            return _FakeResp({"stop_reason": "tool_use", "content": [
+                {"type": "thinking", "thinking": "", "signature": "sig"},
+                {"type": "tool_use", "id": "tu1", "name": "top_rankings", "input": {"format": "gbl-great", "n": 3}}]})
+        assert last["role"] == "user" and last["content"][0]["type"] == "tool_result"
+        assert last["content"][0]["tool_use_id"] == "tu1" and "Ranking PvPoke" in last["content"][0]["content"]
+        assert payload["messages"][-2]["content"][0]["signature"] == "sig"   # razonamiento devuelto sin cambios
+        return _FakeResp({"stop_reason": "end_turn", "content": [{"type": "text", "text": "Listo."}]})
+
+    monkeypatch.setattr(agent_mod.net, "post_json", fake_post)
+    ag = agent_mod.make_agent("anthropic", tb, None, "k")
+    turn = ag.ask("top 3")
+    assert turn.reply == "Listo." and turn.tool_calls[0]["name"] == "top_rankings"
+    url, body, headers = sent[0]
+    assert url == "https://api.anthropic.com/v1/messages"
+    assert body["model"] == "claude-opus-5-5" and body["fallbacks"] == "default" and "temperature" not in body
+    assert body["tools"][0]["input_schema"]["type"] == "object" and body["system"]
+    assert headers["x-api-key"] == "k" and headers["anthropic-version"]
+    assert headers["anthropic-dangerous-direct-browser-access"] == "true"
+    assert headers["anthropic-beta"] == "server-side-fallback-2026-07-01"
+
+
+def test_anthropic_refusal_and_model_without_fallback(tb, monkeypatch):
+    sent = []
+
+    def fake_post(url, payload, headers=None, timeout=None):
+        sent.append((payload, headers))
+        return _FakeResp({"stop_reason": "refusal", "stop_details": {"category": "cyber"}, "content": []})
+
+    monkeypatch.setattr(agent_mod.net, "post_json", fake_post)
+    turn = agent_mod.make_agent("anthropic", tb, "claude-haiku-5-5", "k").ask("hola")
+    assert "declinó" in turn.reply
+    assert "fallbacks" not in sent[0][0] and "anthropic-beta" not in sent[0][1]
+
+
+def test_openai_compatible_retries_without_temperature(tb, monkeypatch):
+    bodies = []
+
+    def fake_post(url, payload, headers=None, timeout=None):
+        bodies.append(payload)
+        if "temperature" in payload:
+            return _FakeResp({"error": {"message": "Unsupported value: 'temperature'"}}, status=400)
+        return _FakeResp({"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+
+    monkeypatch.setattr(agent_mod.net, "post_json", fake_post)
+    ag = agent_mod.make_agent("openai", tb, "algun-modelo", "k")
+    assert ag.ask("hola").reply == "ok"
+    assert "temperature" in bodies[0] and "temperature" not in bodies[1]
+    assert ag.ask("otra").reply == "ok" and "temperature" not in bodies[-1]   # no vuelve a enviarla
+
+
+def test_custom_provider_requires_https_base_and_model(tb):
+    with pytest.raises(agent_mod.LLMError, match="https"):
+        agent_mod._base("custom", "http://ejemplo.com/v1")
+    assert agent_mod._base("custom", "https://mi-servidor.ejemplo/v1/") == "https://mi-servidor.ejemplo/v1"
+    with pytest.raises(agent_mod.LLMError, match="modelo"):
+        agent_mod.make_agent("openai", tb, None, "k").ask("hola")   # OpenAI sin modelo elegido
