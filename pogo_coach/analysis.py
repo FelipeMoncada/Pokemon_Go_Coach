@@ -210,7 +210,7 @@ def analyze_team(gm: GameMaster, fmt: Format, members: list[Build], n_meta: int 
             sub = [M[i] for i in combo]
             met = team_metrics([members[i] for i in combo], meta, scenarios, sub)
             subsets.append({"members": [members[i].species.species_id for i in combo], **met})
-        subsets.sort(key=lambda s: (-s["coverage"], -s["teamScore"]))
+        subsets.sort(key=lambda s: (-s["teamScore"], -s["coverage"]))
         result["bestTrios"] = subsets[:5]
     return result
 
@@ -255,7 +255,7 @@ def suggest_additions(gm: GameMaster, fmt: Format, members: list[Build], n_candi
         out.append({"pokemon": c.build.to_dict(), "metaRank": c.rank, **met,
                     "deltaCoverage": round(met["coverage"] - base["coverage"], 3),
                     "deltaTeamScore": met["teamScore"] - base["teamScore"]})
-    out.sort(key=lambda x: (-x["coverage"], -x["teamScore"]))
+    out.sort(key=lambda x: (-x["teamScore"], -x["coverage"]))
     return {"format": fmt.key, "current": base, "suggestions": out[:top], "candidatesEvaluated": len(out),
             "metaSize": len(meta)}
 

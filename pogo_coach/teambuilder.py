@@ -6,12 +6,12 @@ Fuentes y criterios (explícitos para poder discutirlos):
   set de ataques recomendado por PvPoke.
 * Rivales (meta): los primeros M del mismo ranking, ponderados por su puntuación de PvPoke.
 * Enfrentamientos: rating de nuestro simulador promediado en los escenarios 0-0, 1-1 y 2-2.
-* Objetivo de un equipo, en orden lexicográfico: (1) cobertura (fracción ponderada del meta a
-  la que al menos un miembro gana), (2) cobertura doble (al menos dos miembros ganan, es decir,
-  el equipo no depende de un único Pokémon), (3) solo en equipos de más de 3 (Play! Pokémon):
-  cobertura triple, porque con 6 Pokémon las dos primeras se saturan casi siempre en 100 % y
-  dejan de discriminar, (4) puntuación de equipo (media ponderada del mejor rating del equipo
-  contra cada rival).
+* Orden de los equipos (y objetivo de la búsqueda): de mayor a menor **puntuación de equipo**
+  (media ponderada, sobre el meta, del mejor rating del equipo contra cada rival; escala 0-1000,
+  500 = empate). En empate decide la cobertura (fracción ponderada del meta a la que al menos un
+  miembro gana), luego la cobertura doble (al menos dos ganan) y, con 6 Pokémon, la triple. La
+  puntuación es continua y no se satura; la cobertura sí (con 6 Pokémon casi siempre es 100 %),
+  pero sigue mostrándose porque indica cuántas amenazas quedan sin respuesta.
 * Roles en GBL (lead, switch, closer): asignación que maximiza la suma de las puntuaciones de
   rol de PvPoke (``scores`` = leads, closers, switches, chargers, attackers, consistency).
 * Nunca se repite un número de Pokédex (obligatorio en Play! Pokémon; en GBL evita equipos
@@ -81,6 +81,11 @@ class _Pool:
     def role_scores(self, sid: str) -> list[float]:
         r = self.meta_obj.by_id.get(sid)
         return list(r.get("scores", [])) if r else []
+
+
+def rank_key(s: tuple[float, ...]) -> tuple[float, ...]:
+    """Clave de orden: puntuación de equipo primero; luego cobertura, doble y (con 6) triple."""
+    return (s[-1],) + tuple(s[:-1])
 
 
 def _metrics_dict(s: tuple[float, ...]) -> dict[str, float]:
@@ -164,7 +169,7 @@ def _search(pool: _Pool, seeds: list[_Row], cands: list[_Row], k: int, beam: int
                     key = frozenset(x.build.species.species_id for x in combo)
                     if key not in nxt:
                         nxt[key] = (pool.score(seeds + combo), combo)
-            states = [c for _, c in sorted(nxt.values(), key=lambda x: x[0], reverse=True)[:beam]]
+            states = [c for _, c in sorted(nxt.values(), key=lambda x: rank_key(x[0]), reverse=True)[:beam]]
         scored = [(pool.score(seeds + st), st) for st in states]  # alternativas aunque la mejora local converja
         for st in states:
             best = (pool.score(seeds + st), st)
@@ -178,10 +183,10 @@ def _search(pool: _Pool, seeds: list[_Row], cands: list[_Row], k: int, beam: int
                             continue
                         trial = best[1][:i] + [c] + best[1][i + 1:]
                         s = pool.score(seeds + trial)
-                        if s > best[0]:
+                        if rank_key(s) > rank_key(best[0]):
                             best, improved = (s, trial), True
             scored.append(best)
-    scored.sort(key=lambda x: x[0], reverse=True)
+    scored.sort(key=lambda x: rank_key(x[0]), reverse=True)
     out, seen = [], set()
     for _, combo in scored:
         key = frozenset(c.build.species.species_id for c in combo)
@@ -215,7 +220,7 @@ def build_team(gm: GameMaster, fmt: Format, seeds: list[Build], alternatives: in
         for t, c in zip(teams, combos):
             rows = seed_rows + c
             trios = sorted(((pool.score(list(tr)), [r.build.species.species_id for r in tr])
-                            for tr in itertools.combinations(rows, 3)), reverse=True)[:3]
+                            for tr in itertools.combinations(rows, 3)), key=lambda x: rank_key(x[0]), reverse=True)[:3]
             t["bestTrios"] = [{"members": m, **_metrics_dict(s)} for s, m in trios]
     return {"format": fmt.key, "seeds": [s.species.species_id for s in seeds], "teams": teams,
             "candidatesEvaluated": len(cands), "metaSize": len(pool.meta),
@@ -240,9 +245,9 @@ def improve_team(gm: GameMaster, fmt: Format, members: list[Build], n_candidates
             if c.build.species.species_id == r.build.species.species_id:
                 continue
             s = pool.score(rest + [c])
-            if s > base:
+            if rank_key(s) > rank_key(base):
                 options.append((s, c))
-        options.sort(key=lambda x: x[0], reverse=True)
+        options.sort(key=lambda x: rank_key(x[0]), reverse=True)
         per_member.append({
             "member": r.build.species.species_id,
             "contribution": {"coverage": round(base[0] - without[0], 3), "robustCoverage": round(base[1] - without[1], 3),
@@ -253,13 +258,13 @@ def improve_team(gm: GameMaster, fmt: Format, members: list[Build], n_candidates
                               "deltaCoverage": round(s[0] - base[0], 3), "deltaRobust": round(s[1] - base[1], 3),
                               "deltaTeamScore": round(s[-1] - base[-1])} for s, c in options[:top]],
         })
-    per_member.sort(key=lambda m: (m["contribution"]["coverage"], m["contribution"]["robustCoverage"],
-                                   m["contribution"]["teamScore"]))
+    per_member.sort(key=lambda m: (m["contribution"]["teamScore"], m["contribution"]["coverage"],
+                                   m["contribution"]["robustCoverage"]))
     best_swap = None
     for m in per_member:
         if m["replacements"]:
             r0 = m["replacements"][0]
-            key = (r0["coverage"], r0["robustCoverage"], r0["teamScore"])
+            key = (r0["teamScore"], r0["coverage"], r0["robustCoverage"])
             if best_swap is None or key > best_swap[0]:
                 best_swap = (key, {"out": m["member"], "in": r0["speciesId"], **{k: r0[k] for k in (
                     "coverage", "robustCoverage", "teamScore", "deltaCoverage", "deltaRobust", "deltaTeamScore")}})
@@ -331,7 +336,7 @@ def practice_from_pp(gm: GameMaster, pp_members: list[Build], gbl_fmt: Format, t
         else:
             illegal.append(b.species.species_id)
     trios = sorted(((pool.score(list(t)), list(t)) for t in itertools.combinations(rows, 3)),
-                   key=lambda x: x[0], reverse=True)
+                   key=lambda x: rank_key(x[0]), reverse=True)
     out = []
     for s, t in trios[:top]:
         summ = _team_summary(pool, t, set())

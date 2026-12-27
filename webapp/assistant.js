@@ -23,8 +23,6 @@ const ACTIONS = [
     picks: [{ key: "team", label: "Tu equipo", min: 2, max: teamSize, saved: true }] },
   { id: "improve", label: "¿A quién cambio?", icon: "🔁", tool: "improve_team",
     picks: [{ key: "team", label: "Tu equipo", min: 2, max: teamSize, saved: true }] },
-  { id: "suggest", label: "Siguiente miembro", icon: "➕", tool: "suggest_team_members",
-    picks: [{ key: "team", label: "Tu equipo incompleto", min: 1, max: (f) => teamSize(f) - 1, saved: true }] },
   { id: "sim", label: "Combate 1 vs 1", icon: "⚔️", tool: "simulate_battle", shields: true,
     picks: [{ key: "pokemon_a", label: "Tu Pokémon", min: 1, max: () => 1, single: true },
             { key: "pokemon_b", label: "Rival", min: 1, max: () => 1, single: true }] },
@@ -611,13 +609,14 @@ const HELP_MD = `### Cómo usar el Coach PvP
 - Bajo cada resultado aparecen botones para **seguir trabajando** con ese equipo: guardar, analizar, fortalezas, ¿a quién cambio?, practicar en GBL o editar.
 
 **Acciones**
-- 🧩 **Armar equipo**: desde 1-2 Pokémon (GBL) o hasta 5 (Play! Pokémon), equipos completos con roles.
+- 🧩 **Armar equipo**: desde 1-2 Pokémon (GBL) o hasta 5 (Play! Pokémon), equipos completos con roles, **ordenados de mayor a menor puntuación**.
 - 📊 **Analizar** · ⚖️ **Fortalezas y debilidades** · 🔁 **¿A quién cambio?** (aporte de cada miembro y sustitutos).
-- ➕ **Siguiente miembro** · ⚔️ **Combate 1 vs 1** con escudos · 🎯 **Counters** · 📄 **Ficha** · 🏆 **Ranking** por rol.
+- ⚔️ **Combate 1 vs 1** con escudos · 🎯 **Counters** · 📄 **Ficha** · 🏆 **Ranking** por rol.
 - 🃏 **Qué 3 llevar** (Play! Pokémon, con la lista rival) · 🏋️ **Practicar en GBL** con tu equipo de torneo.
 
 **Cómo leer los números**
 - **Rating** 0-1000 de un combate: más de 500 = gana.
+- **Puntuación de equipo** (0-1000, 500 = empate): media ponderada del mejor rating del equipo contra cada rival del meta. Es el orden de los equipos propuestos.
 - **Cobertura**: parte del meta (ponderada por PvPoke) a la que al menos un miembro gana; **doble**: al menos dos.
 - **Roles**: lead, switch y closer según las puntuaciones de rol de PvPoke.
 

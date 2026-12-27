@@ -169,7 +169,7 @@ El asistente llama directamente a las herramientas (`browser.run_tool`), sin pas
 
 | Función | Qué hace | Ejemplo en el modo gratis |
 |---|---|---|
-| `build_team` | Completa un equipo (3 en GBL, 6 en Play! Pokémon) a partir de 1-3 Pokémon base; devuelve alternativas | «arma un equipo con Medicham» |
+| `build_team` | Completa un equipo (3 en GBL, 6 en Play! Pokémon) a partir de 1 o más Pokémon base; devuelve hasta 20 alternativas ordenadas por puntuación (reemplaza al antiguo «siguiente miembro») | «arma un equipo con Medicham», «¿qué tercero me conviene?» |
 | `improve_team` | Aporte de cada miembro (cuánto empeora el equipo sin él) y mejores sustitutos | «¿a quién sustituyo en Medicham, Azumarill, Registeel?» |
 | `team_report` | Fortalezas y debilidades, cada una con su dato | «fortalezas y debilidades de …» |
 | `practice_teams` | Mejores tríos de GBL hechos con tu equipo de Play! Pokémon | «tríos para practicar en GBL con mi equipo de torneo: …» |
@@ -177,14 +177,18 @@ El asistente llama directamente a las herramientas (`browser.run_tool`), sin pas
 Criterios (discutibles, por eso explícitos):
 - **Candidatos y rivales:** salen del ranking de PvPoke del formato, con el set de ataques que PvPoke recomienda.
   Los rivales pesan según su puntuación de PvPoke.
-- **Objetivo:** se maximiza en orden la cobertura, luego la cobertura doble y, en equipos de 6, la cobertura triple
-  (con 6 Pokémon las dos primeras llegan casi siempre al 100 %). La puntuación de equipo desempata.
+- **Orden y objetivo:** de mayor a menor **puntuación de equipo** (media ponderada del mejor rating del
+  equipo contra cada rival del meta, 0-1000). En empate decide la cobertura, luego la doble y, con 6, la triple.
+  La cobertura (≥1 miembro gana) se sigue mostrando: indica cuántas amenazas quedan sin respuesta.
 - **Roles de GBL:** lead, switch y closer se asignan según las puntuaciones de rol de PvPoke.
 - **Pokédex:** nunca se repite un número.
 - **Búsqueda:** es exhaustiva cuando caben pocas combinaciones (por ejemplo, GBL con 1-2 Pokémon base). Si no, se usa
   búsqueda en haz con mejora local, que no garantiza el óptimo.
-- **Sustitución recomendada:** se elige por ese orden lexicográfico, de modo que puede ganar cobertura a costa de
-  cobertura doble. Por eso se muestran ambos cambios.
+- **Sustitución recomendada:** la que más sube la puntuación de equipo; puede bajar la cobertura o la cobertura
+  doble, por eso se muestran los tres cambios.
+- **Efecto del orden por puntuación:** favorece compañeros que ganan con margen a muchos rivales, por lo que varias
+  alternativas pueden repetir un mismo Pokémon. El simulador no modela algunos cambios de forma (p. ej. Morpeko),
+  que podrían estar sobrevalorados.
 - **Fuera del modelo:** el orden de juego, el uso real de los jugadores y la información de la lista rival.
 
 ## Apoyar el proyecto (botón opcional)

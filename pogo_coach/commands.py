@@ -19,7 +19,7 @@ HELP = """Comandos exactos (opcionales: también puedes escribir preguntas norma
   /ataque <ataque>                        datos de un ataque
   /sim <A> vs <B> [formato]               combate 1v1 (0-0, 1-1, 2-2 escudos)
   /equipo <formato> <A, B, C[, ...]>      análisis de equipo
-  /sugerir <formato> <A, B>               siguiente miembro sugerido
+  /armar <formato> <A, B>                 equipos completos desde 1 o más Pokémon base (también /sugerir)
   /counters <formato> <pokemon>           counters del meta
   /preview <formato> <mis 6> | <sus 6>    Play! Pokémon: qué 3 llevar
 Pokémon: 'Medicham' o 'Medicham:COUNTER/ICE_PUNCH/PSYCHIC'. Formatos: gbl-great, gbl-ultra, gbl-master, pp-championship, pp-laic2027, copa:pc."""
@@ -65,8 +65,8 @@ def set_line(x: dict[str, Any], prefix: str = "   · ") -> str:
 def _team_block(i: int, t: dict[str, Any], compact: bool = False) -> list[str]:
     m = t["metrics"]
     names = ", ".join(x["speciesId"] + ("*" if x.get("seed") else "") for x in t["members"])
-    metrics = (f"cobertura {_pct(m['coverage'])}, doble {_pct(m['robustCoverage'])}"
-               + (f", triple {_pct(m['tripleCoverage'])}" if "tripleCoverage" in m else "") + f", puntuación {m['teamScore']}")
+    metrics = (f"puntuación {m['teamScore']}/1000 · cobertura {_pct(m['coverage'])}, doble {_pct(m['robustCoverage'])}"
+               + (f", triple {_pct(m['tripleCoverage'])}" if "tripleCoverage" in m else ""))
     roles = ", ".join(f"{k} {v['speciesId']}" for k, v in t["roles"].items()) if t.get("roles") else ""
     if compact:
         return [f"{i}) {names} — {metrics}" + (f"; {roles}" if roles else "")]
@@ -166,7 +166,8 @@ def render(tool: str, r: dict[str, Any]) -> str:
             L += _team_block(i, t, compact=i > 3)
         if len(r["teams"]) > 3:
             L.append("(Desde la 4.ª alternativa se resume en una línea; los ataques son los de PvPoke: usa «✎ Ataques / Guardar».)")
-        L.append("Criterio: cobertura > cobertura doble (> triple con 6) > puntuación de equipo. Ver README.")
+        L.append("Ordenados de mayor a menor puntuación de equipo (media ponderada del mejor rating del equipo contra "
+                 "cada rival del meta, 0-1000; 500 = empate). En empate decide la cobertura. Ver README.")
     elif tool == "practice_teams":
         L.append(f"Tríos para practicar en {r['format']} con tu equipo: {len(r['practiceTeams'])} de "
                  f"{r.get('totalTrios', '?')} posibles, del mejor al peor.")
@@ -265,9 +266,9 @@ def run_command(tb: Toolbox, line: str) -> str:
         if cmd in ("equipo", "team"):
             fmt, _, team = rest.partition(" ")
             return render("analyze_team", tb.analyze_team(parse_team(team), fmt))
-        if cmd in ("sugerir", "suggest"):
+        if cmd in ("sugerir", "suggest", "armar", "build"):
             fmt, _, team = rest.partition(" ")
-            return render("suggest_team_members", tb.suggest_team_members(parse_team(team), fmt))
+            return render("build_team", tb.call("build_team", {"seeds": parse_team(team), "format": fmt, "alternatives": 5}))
         if cmd == "counters":
             fmt, _, target = rest.partition(" ")
             return render("find_counters", tb.find_counters(parse_pokemon(target), fmt))

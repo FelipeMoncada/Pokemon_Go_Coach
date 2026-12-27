@@ -306,10 +306,6 @@ TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                          "team": {"type": "array", "items": _POKEMON_SPEC}, "format": _FORMAT,
                          "meta_size": {"type": "integer", "description": "tamaño del meta (10-100, por defecto 50)"}},
                          "required": ["team"]}},
-    "suggest_team_members": {"description": "Sugiere el siguiente miembro para completar un equipo, evaluando candidatos del ranking contra el meta.",
-                             "parameters": {"type": "object", "properties": {
-                                 "team": {"type": "array", "items": _POKEMON_SPEC}, "format": _FORMAT,
-                                 "top": {"type": "integer"}}, "required": ["team"]}},
     "find_counters": {"description": "Mejores counters del meta contra un Pokémon objetivo.",
                       "parameters": {"type": "object", "properties": {
                           "target": _POKEMON_SPEC, "format": _FORMAT, "top": {"type": "integer"}}, "required": ["target"]}},

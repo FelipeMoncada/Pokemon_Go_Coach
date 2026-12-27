@@ -261,7 +261,7 @@ Para conversar libremente (explicaciones, estrategia) configura una IA en Ajuste
 
 def _describe(p: Parsed, tb: Toolbox) -> str:
     names = {"top": "ranking", "info": "ficha", "sim": "combate 1v1", "counters": "counters", "team": "análisis de equipo",
-             "suggest": "sugerir miembros", "preview": "qué 3 llevar", "formats": "formatos", "help": "ayuda",
+             "suggest": "construir equipo", "preview": "qué 3 llevar", "formats": "formatos", "help": "ayuda",
              "build": "construir equipo", "improve": "sustituciones", "report": "fortalezas y debilidades",
              "practice": "tríos de práctica para GBL"}
     parts = [f"Entendí: {names[p.intent]}"]
@@ -303,9 +303,9 @@ def answer(tb: Toolbox, text: str) -> str:
         if p.shields is not None:
             args.update(shields_a=p.shields, shields_b=p.shields)
         return head + "\n\n" + render("simulate_battle", tb.call("simulate_battle", args))
-    if p.intent == "suggest":
-        return head + "\n\n" + render("suggest_team_members", tb.call("suggest_team_members",
-                                                                      {"team": p.pokemon, "format": fmt}))
+    if p.intent == "suggest":   # «qué tercero me conviene»: misma función que armar equipo
+        return head + "\n\n" + render("build_team", tb.call("build_team", {"seeds": p.pokemon, "format": fmt,
+                                                                             "alternatives": min(p.n or 5, 20)}))
     if p.intent == "build":
         return head + "\n\n" + render("build_team", tb.call("build_team", {"seeds": p.pokemon, "format": fmt,
                                                                              "alternatives": min(p.n or 3, 20)}))

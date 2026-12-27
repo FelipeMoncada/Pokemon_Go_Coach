@@ -26,8 +26,8 @@ def test_build_gbl_from_one_seed(gm):
         assert len(set(dex)) == 3                                  # sin números de Pokédex repetidos
         assert set(t["roles"]) == {"lead", "switch", "closer"}
         assert {v["speciesId"] for v in t["roles"].values()} == set(ids)
-    keys = [(t["metrics"]["coverage"], t["metrics"]["robustCoverage"]) for t in r["teams"]]
-    assert keys == sorted(keys, reverse=True)
+    scores = [t["metrics"]["teamScore"] for t in r["teams"]]
+    assert scores == sorted(scores, reverse=True)          # de mayor a menor puntuación
 
 
 def test_build_gbl_is_optimal_for_two_seeds(gm):
@@ -38,8 +38,9 @@ def test_build_gbl_is_optimal_for_two_seeds(gm):
     pool = tbm._Pool(gm, g, 50, 80)
     rows = [pool.row(s) for s in seeds]
     best = max(pool.score(rows + [c]) for c in pool.candidates({s.species.dex for s in seeds}))
+    best = max((pool.score(rows + [c]) for c in pool.candidates({s.species.dex for s in seeds})), key=tbm.rank_key)
     m = r["teams"][0]["metrics"]
-    assert (m["coverage"], m["robustCoverage"]) == best[:2]
+    assert m["teamScore"] == round(best[-1]) and m["coverage"] == best[0]   # el primero es el de mayor puntuación
 
 
 def test_build_pp_team_of_six(gm):
@@ -63,7 +64,7 @@ def test_improve_team(gm):
     if r["recommendedSwap"]:
         sw = r["recommendedSwap"]
         cur = r["current"]
-        assert (sw["coverage"], sw["robustCoverage"], sw["teamScore"]) > (cur["coverage"], cur["robustCoverage"], cur["teamScore"])
+        assert (sw["teamScore"], sw["coverage"]) > (cur["teamScore"], cur["coverage"])
 
 
 def test_report_and_practice(gm):
@@ -108,8 +109,8 @@ def test_practice_all_twenty_trios(gm):
     assert r["totalTrios"] == 20 and len(r["practiceTeams"]) == 20
     trios = {frozenset(m["speciesId"] for m in t["members"]) for t in r["practiceTeams"]}
     assert len(trios) == 20                                   # las 20 combinaciones distintas de 6 en 3
-    keys = [(t["metrics"]["coverage"], t["metrics"]["robustCoverage"]) for t in r["practiceTeams"]]
-    assert keys == sorted(keys, reverse=True)
+    scores = [t["metrics"]["teamScore"] for t in r["practiceTeams"]]
+    assert scores == sorted(scores, reverse=True)
 
 
 def test_build_more_alternatives_and_full_sets(gm):
@@ -127,3 +128,17 @@ def test_set_line_flags_single_charged():
     from pogo_coach.commands import set_line
     line = set_line({"name": "Pyukumuku", "fastMove": "SOAK", "chargedMoves": ["MIRROR_COAT"], "onlyOneCharged": True})
     assert "solo puede aprender 1 cargado" in line
+
+
+def test_pp_build_and_alternatives_sorted_by_score(gm):
+    pp = resolve_format(gm, "pp-championship")
+    r = tbm.build_team(gm, pp, [_b(gm, pp, "Medicham")], alternatives=10)
+    scores = [t["metrics"]["teamScore"] for t in r["teams"]]
+    assert len(scores) == 10 and scores == sorted(scores, reverse=True)
+
+
+def test_suggest_routes_to_build(tb):
+    from pogo_coach.nlu import answer
+    out = answer(tb, "Tengo Medicham y Azumarill, ¿qué tercero me conviene?")
+    assert "Equipos construidos" in out and "mayor a menor puntuación" in out
+    assert "suggest_team_members" not in tb.registry()           # ya no se ofrece como herramienta separada
