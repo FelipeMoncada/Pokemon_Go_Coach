@@ -157,7 +157,7 @@ def _result_teams(name: str, args: dict, r: dict) -> list[dict]:
     elif name == "practice_teams":
         mv = _moves_of_sets(r.get("sets"))
         for i, t in enumerate(r.get("practiceTeams", []), 1):
-            team(f"Trío {i}", [m["speciesId"] for m in t["members"]], r["format"], mv)
+            team(f"Equipo {i}", [m["speciesId"] for m in t["members"]], r["format"], mv)
     elif name == "analyze_team":
         mv = {p["pokemon"]["speciesId"]: {"fast": p["pokemon"]["fastMove"], "charged": p["pokemon"]["chargedMoves"]}
               for p in r.get("members", [])}

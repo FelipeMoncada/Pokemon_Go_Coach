@@ -106,9 +106,9 @@ def test_practice_all_twenty_trios(gm):
     pp = resolve_format(gm, "pp-championship")
     six = [_b(gm, pp, n) for n in ("Medicham", "Azumarill", "Registeel", "Lickitung", "Altaria", "Pyukumuku")]
     r = tbm.practice_from_pp(gm, six, g, top=20)
-    assert r["totalTrios"] == 20 and len(r["practiceTeams"]) == 20
+    assert r["totalTrios"] == 20 and len(r["practiceTeams"]) == r["distinctTeams"]
     trios = {frozenset(m["speciesId"] for m in t["members"]) for t in r["practiceTeams"]}
-    assert len(trios) == 20                                   # las 20 combinaciones distintas de 6 en 3
+    assert len(trios) == len(r["practiceTeams"])
     scores = [t["metrics"]["teamScore"] for t in r["practiceTeams"]]
     assert scores == sorted(scores, reverse=True)
 
@@ -130,11 +130,34 @@ def test_set_line_flags_single_charged():
     assert "solo puede aprender 1 cargado" in line
 
 
-def test_pp_build_and_alternatives_sorted_by_score(gm):
+def test_pp_build_sorted_by_coverage(gm):
     pp = resolve_format(gm, "pp-championship")
     r = tbm.build_team(gm, pp, [_b(gm, pp, "Medicham")], alternatives=10)
+    keys = [(t["metrics"]["coverage"], t["metrics"]["robustCoverage"], t["metrics"]["tripleCoverage"]) for t in r["teams"]]
+    assert len(keys) == 10 and keys == sorted(keys, reverse=True) and r["orderedBy"] == "coverage"
+
+
+def test_gbl_teams_with_same_backline_count_as_one(gm):
+    g = resolve_format(gm, "gbl-great")
+    r = tbm.build_team(gm, g, [_b(gm, g, "Registeel")], alternatives=10)
+    backs = [frozenset((t["roles"]["switch"]["speciesId"], t["roles"]["closer"]["speciesId"])) for t in r["teams"]]
+    assert len(backs) == len(set(backs)) == 10            # ningún par cambio+cierre repetido
+    for t in r["teams"]:
+        lead = t["roles"]["lead"]["speciesId"]
+        for alt in t.get("altLeads", []):                  # leads alternativos: distintos y con peor puntuación
+            assert alt["speciesId"] != lead and alt["teamScore"] <= t["metrics"]["teamScore"]
     scores = [t["metrics"]["teamScore"] for t in r["teams"]]
-    assert len(scores) == 10 and scores == sorted(scores, reverse=True)
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_practice_groups_backlines(gm):
+    g = resolve_format(gm, "gbl-great")
+    pp = resolve_format(gm, "pp-championship")
+    six = [_b(gm, pp, n) for n in ("Medicham", "Azumarill", "Registeel", "Lickitung", "Altaria", "Pyukumuku")]
+    r = tbm.practice_from_pp(gm, six, g, top=20)
+    assert r["totalTrios"] == 20 and len(r["practiceTeams"]) == r["distinctTeams"] <= 20
+    backs = [frozenset((t["roles"]["switch"]["speciesId"], t["roles"]["closer"]["speciesId"])) for t in r["practiceTeams"]]
+    assert len(backs) == len(set(backs))
 
 
 def test_suggest_routes_to_build(tb):

@@ -6,12 +6,16 @@ Fuentes y criterios (explícitos para poder discutirlos):
   set de ataques recomendado por PvPoke.
 * Rivales (meta): los primeros M del mismo ranking, ponderados por su puntuación de PvPoke.
 * Enfrentamientos: rating de nuestro simulador promediado en los escenarios 0-0, 1-1 y 2-2.
-* Orden de los equipos (y objetivo de la búsqueda): de mayor a menor **puntuación de equipo**
-  (media ponderada, sobre el meta, del mejor rating del equipo contra cada rival; escala 0-1000,
-  500 = empate). En empate decide la cobertura (fracción ponderada del meta a la que al menos un
-  miembro gana), luego la cobertura doble (al menos dos ganan) y, con 6 Pokémon, la triple. La
-  puntuación es continua y no se satura; la cobertura sí (con 6 Pokémon casi siempre es 100 %),
-  pero sigue mostrándose porque indica cuántas amenazas quedan sin respuesta.
+* Orden de los equipos (y objetivo de la búsqueda), según el formato:
+  - **GBL (3 Pokémon):** de mayor a menor **puntuación de equipo** (media ponderada, sobre el meta,
+    del mejor rating del equipo contra cada rival; 0-1000, 500 = empate); desempatan la cobertura y
+    la cobertura doble.
+  - **Play! Pokémon (6):** primero la **cobertura** (fracción ponderada del meta a la que al menos un
+    miembro gana), luego la doble, la triple y por último la puntuación: con listas abiertas y 3 de 6
+    por juego importa tener respuesta para cada rival más que el promedio.
+* En GBL un equipo se define por su **cambio seguro y su cierre**: esos dos se eligen por cobertura
+  (cubren lo que pierde el lead). Dos propuestas con el mismo switch y closer cuentan como el mismo
+  equipo; se muestra la mejor y los otros leads posibles. Los roles salen de la asignación de abajo.
 * Roles en GBL (lead, switch, closer): asignación que maximiza la suma de las puntuaciones de
   rol de PvPoke (``scores`` = leads, closers, switches, chargers, attackers, consistency).
 * Nunca se repite un número de Pokédex (obligatorio en Play! Pokémon; en GBL evita equipos
@@ -51,6 +55,7 @@ class _Pool:
         self.wsum = sum(self.w) or 1.0
         self._cands: list[_Row] | None = None
         self.n_candidates = n_candidates
+        self.by_score = fmt.team_size == 3      # GBL: ordenar por puntuación; Play! Pokémon: por cobertura
 
     def row(self, b: Build, rank: int | None = None) -> _Row:
         return _Row(b, [avg_rating(b, e.build, self.scenarios) for e in self.meta], rank)
@@ -78,14 +83,18 @@ class _Pool:
                     round(ts / self.wsum, 1))
         return (round(cov / self.wsum, 3), round(rob / self.wsum, 3), round(ts / self.wsum, 1))
 
+    def key(self, s: tuple[float, ...]) -> tuple[float, ...]:
+        return rank_key(s, self.by_score)
+
     def role_scores(self, sid: str) -> list[float]:
         r = self.meta_obj.by_id.get(sid)
         return list(r.get("scores", [])) if r else []
 
 
-def rank_key(s: tuple[float, ...]) -> tuple[float, ...]:
-    """Clave de orden: puntuación de equipo primero; luego cobertura, doble y (con 6) triple."""
-    return (s[-1],) + tuple(s[:-1])
+def rank_key(s: tuple[float, ...], by_score: bool = True) -> tuple[float, ...]:
+    """Clave de orden. by_score (GBL): puntuación primero, luego cobertura y doble. Si no (Play! Pokémon):
+    cobertura, doble, (triple) y puntuación al final, que es el orden natural de la tupla."""
+    return (s[-1],) + tuple(s[:-1]) if by_score else tuple(s)
 
 
 def _metrics_dict(s: tuple[float, ...]) -> dict[str, float]:
@@ -123,7 +132,32 @@ def moveset(b: Build, rank: int | None = None, seed: bool = False) -> dict[str, 
             "onlyOneCharged": len(b.species.charged_moves) == 1}
 
 
-def _team_summary(pool: _Pool, rows: list[_Row], seeds: set[str]) -> dict[str, Any]:
+def _group_by_backline(pool: _Pool, ordered: list[list[_Row]], n: int) -> list[tuple[list[_Row], dict, list]]:
+    """GBL: agrupa equipos (ya ordenados del mejor al peor) que comparten cambio seguro y cierre.
+
+    Devuelve hasta n grupos (equipo representativo = el mejor del grupo, sus roles y los otros leads
+    posibles con su puntuación). Se recorren todas las propuestas para completar los leads alternativos.
+    """
+    groups: dict[frozenset, list] = {}
+    order: list[frozenset] = []
+    for rows in ordered:
+        roles = assign_roles(pool, [r.build for r in rows])
+        back = frozenset((roles["switch"]["speciesId"], roles["closer"]["speciesId"]))
+        if back not in groups:
+            if len(order) >= n:
+                continue                    # ya hay n equipos distintos: solo se completan leads
+            groups[back] = [rows, roles, []]
+            order.append(back)
+        else:
+            g = groups[back]
+            lead = roles["lead"]["speciesId"]
+            if lead != g[1]["lead"]["speciesId"] and all(x["speciesId"] != lead for x in g[2]) and len(g[2]) < 5:
+                g[2].append({"speciesId": lead, "name": roles["lead"]["name"], "teamScore": round(pool.score(rows)[-1])})
+    return [tuple(groups[b]) for b in order]
+
+
+def _team_summary(pool: _Pool, rows: list[_Row], seeds: set[str], roles: dict | None = None,
+                  alt_leads: list | None = None) -> dict[str, Any]:
     s = pool.score(rows)
     threats = []
     for j, e in enumerate(pool.meta):
@@ -138,7 +172,9 @@ def _team_summary(pool: _Pool, rows: list[_Row], seeds: set[str]) -> dict[str, A
         "typeProfile": {k: v for k, v in type_profile([r.build for r in rows]).items() if k != "defensive"},
     }
     if pool.fmt.team_size == 3 and len(rows) == 3:
-        out["roles"] = assign_roles(pool, [r.build for r in rows])
+        out["roles"] = roles or assign_roles(pool, [r.build for r in rows])
+        if alt_leads:
+            out["altLeads"] = alt_leads
     return out
 
 
@@ -169,7 +205,7 @@ def _search(pool: _Pool, seeds: list[_Row], cands: list[_Row], k: int, beam: int
                     key = frozenset(x.build.species.species_id for x in combo)
                     if key not in nxt:
                         nxt[key] = (pool.score(seeds + combo), combo)
-            states = [c for _, c in sorted(nxt.values(), key=lambda x: rank_key(x[0]), reverse=True)[:beam]]
+            states = [c for _, c in sorted(nxt.values(), key=lambda x: pool.key(x[0]), reverse=True)[:beam]]
         scored = [(pool.score(seeds + st), st) for st in states]  # alternativas aunque la mejora local converja
         for st in states:
             best = (pool.score(seeds + st), st)
@@ -183,10 +219,10 @@ def _search(pool: _Pool, seeds: list[_Row], cands: list[_Row], k: int, beam: int
                             continue
                         trial = best[1][:i] + [c] + best[1][i + 1:]
                         s = pool.score(seeds + trial)
-                        if rank_key(s) > rank_key(best[0]):
+                        if pool.key(s) > pool.key(best[0]):
                             best, improved = (s, trial), True
             scored.append(best)
-    scored.sort(key=lambda x: rank_key(x[0]), reverse=True)
+    scored.sort(key=lambda x: pool.key(x[0]), reverse=True)
     out, seen = [], set()
     for _, combo in scored:
         key = frozenset(c.build.species.species_id for c in combo)
@@ -215,15 +251,21 @@ def build_team(gm: GameMaster, fmt: Format, seeds: list[Build], alternatives: in
     k = size - len(seeds)
     combos = _search(pool, seed_rows, cands, k, beam=max(8, 2 * alternatives))
     seed_ids = {s.species.species_id for s in seeds}
-    teams = [_team_summary(pool, seed_rows + c, seed_ids) for c in combos[:max(1, alternatives)]]
+    if size == 3:
+        grouped = _group_by_backline(pool, [seed_rows + c for c in combos], max(1, alternatives))
+        teams = [_team_summary(pool, rows, seed_ids, roles, alts) for rows, roles, alts in grouped]
+        combos = [rows[len(seed_rows):] for rows, _, _ in grouped]
+    else:
+        teams = [_team_summary(pool, seed_rows + c, seed_ids) for c in combos[:max(1, alternatives)]]
     if size > 3:
         for t, c in zip(teams, combos):
             rows = seed_rows + c
             trios = sorted(((pool.score(list(tr)), [r.build.species.species_id for r in tr])
-                            for tr in itertools.combinations(rows, 3)), key=lambda x: rank_key(x[0]), reverse=True)[:3]
+                            for tr in itertools.combinations(rows, 3)), key=lambda x: pool.key(x[0]), reverse=True)[:3]
             t["bestTrios"] = [{"members": m, **_metrics_dict(s)} for s, m in trios]
     return {"format": fmt.key, "seeds": [s.species.species_id for s in seeds], "teams": teams,
             "candidatesEvaluated": len(cands), "metaSize": len(pool.meta),
+            "orderedBy": "teamScore" if pool.by_score else "coverage", "groupedByBackline": size == 3,
             "warnings": legality_warnings(gm, fmt, seeds)}
 
 
@@ -245,9 +287,9 @@ def improve_team(gm: GameMaster, fmt: Format, members: list[Build], n_candidates
             if c.build.species.species_id == r.build.species.species_id:
                 continue
             s = pool.score(rest + [c])
-            if rank_key(s) > rank_key(base):
+            if pool.key(s) > pool.key(base):
                 options.append((s, c))
-        options.sort(key=lambda x: rank_key(x[0]), reverse=True)
+        options.sort(key=lambda x: pool.key(x[0]), reverse=True)
         per_member.append({
             "member": r.build.species.species_id,
             "contribution": {"coverage": round(base[0] - without[0], 3), "robustCoverage": round(base[1] - without[1], 3),
@@ -258,13 +300,13 @@ def improve_team(gm: GameMaster, fmt: Format, members: list[Build], n_candidates
                               "deltaCoverage": round(s[0] - base[0], 3), "deltaRobust": round(s[1] - base[1], 3),
                               "deltaTeamScore": round(s[-1] - base[-1])} for s, c in options[:top]],
         })
-    per_member.sort(key=lambda m: (m["contribution"]["teamScore"], m["contribution"]["coverage"],
-                                   m["contribution"]["robustCoverage"]))
+    order = ("teamScore", "coverage", "robustCoverage") if pool.by_score else ("coverage", "robustCoverage", "teamScore")
+    per_member.sort(key=lambda m: tuple(m["contribution"][k] for k in order))
     best_swap = None
     for m in per_member:
         if m["replacements"]:
             r0 = m["replacements"][0]
-            key = (r0["teamScore"], r0["coverage"], r0["robustCoverage"])
+            key = tuple(r0[k] for k in order)
             if best_swap is None or key > best_swap[0]:
                 best_swap = (key, {"out": m["member"], "in": r0["speciesId"], **{k: r0[k] for k in (
                     "coverage", "robustCoverage", "teamScore", "deltaCoverage", "deltaRobust", "deltaTeamScore")}})
@@ -336,12 +378,10 @@ def practice_from_pp(gm: GameMaster, pp_members: list[Build], gbl_fmt: Format, t
         else:
             illegal.append(b.species.species_id)
     trios = sorted(((pool.score(list(t)), list(t)) for t in itertools.combinations(rows, 3)),
-                   key=lambda x: rank_key(x[0]), reverse=True)
-    out = []
-    for s, t in trios[:top]:
-        summ = _team_summary(pool, t, set())
-        out.append(summ)
+                   key=lambda x: pool.key(x[0]), reverse=True)
+    all_groups = _group_by_backline(pool, [t for _, t in trios], len(trios))
+    out = [_team_summary(pool, t, set(), roles, alts) for t, roles, alts in all_groups[:top]]
     return {"format": gbl_fmt.key, "source": [b.species.species_id for b in pp_members], "practiceTeams": out,
-            "totalTrios": len(trios), "sets": [moveset(b) for b in pp_members],
+            "totalTrios": len(trios), "distinctTeams": len(all_groups), "sets": [moveset(b) for b in pp_members],
             "notInFormat": illegal, "metaSize": len(pool.meta),
             "note": "En GBL no ves el equipo rival antes de empezar (en Play! Pokémon sí): el lead pesa más."}

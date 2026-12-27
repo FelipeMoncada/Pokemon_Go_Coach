@@ -177,15 +177,20 @@ El asistente llama directamente a las herramientas (`browser.run_tool`), sin pas
 Criterios (discutibles, por eso explícitos):
 - **Candidatos y rivales:** salen del ranking de PvPoke del formato, con el set de ataques que PvPoke recomienda.
   Los rivales pesan según su puntuación de PvPoke.
-- **Orden y objetivo:** de mayor a menor **puntuación de equipo** (media ponderada del mejor rating del
-  equipo contra cada rival del meta, 0-1000). En empate decide la cobertura, luego la doble y, con 6, la triple.
-  La cobertura (≥1 miembro gana) se sigue mostrando: indica cuántas amenazas quedan sin respuesta.
+- **Orden y objetivo, según el formato:** en **GBL** de mayor a menor **puntuación de equipo** (media ponderada
+  del mejor rating del equipo contra cada rival del meta, 0-1000), con la cobertura de desempate. En **Play!
+  Pokémon** primero la **cobertura** (≥1 miembro gana), luego la doble, la triple y la puntuación: con listas
+  abiertas y 3 de 6 por juego importa tener respuesta para cada rival.
+- **En GBL, el cambio seguro y el cierre definen el equipo:** se eligen por cobertura (cubren lo que pierde el lead),
+  así que dos propuestas con el mismo switch y closer cuentan como una. Se muestra la de mayor puntuación y los
+  otros leads posibles con su puntuación. Vale para «Armar equipo» y para «Practicar en GBL» (de las 20
+  combinaciones de 3 entre 6 quedan los equipos distintos). La agrupación usa los roles asignados.
 - **Roles de GBL:** lead, switch y closer se asignan según las puntuaciones de rol de PvPoke.
 - **Pokédex:** nunca se repite un número.
 - **Búsqueda:** es exhaustiva cuando caben pocas combinaciones (por ejemplo, GBL con 1-2 Pokémon base). Si no, se usa
   búsqueda en haz con mejora local, que no garantiza el óptimo.
-- **Sustitución recomendada:** la que más sube la puntuación de equipo; puede bajar la cobertura o la cobertura
-  doble, por eso se muestran los tres cambios.
+- **Sustitución recomendada:** con el mismo orden del formato (puntuación en GBL, cobertura en Play! Pokémon); se
+  muestran los tres cambios.
 - **Efecto del orden por puntuación:** favorece compañeros que ganan con margen a muchos rivales, por lo que varias
   alternativas pueden repetir un mismo Pokémon. El simulador no modela algunos cambios de forma (p. ej. Morpeko),
   que podrían estar sobrevalorados.

@@ -68,11 +68,14 @@ def _team_block(i: int, t: dict[str, Any], compact: bool = False) -> list[str]:
     metrics = (f"puntuación {m['teamScore']}/1000 · cobertura {_pct(m['coverage'])}, doble {_pct(m['robustCoverage'])}"
                + (f", triple {_pct(m['tripleCoverage'])}" if "tripleCoverage" in m else ""))
     roles = ", ".join(f"{k} {v['speciesId']}" for k, v in t["roles"].items()) if t.get("roles") else ""
+    alts = ", ".join(f"{a['speciesId']} ({a['teamScore']})" for a in t.get("altLeads", []))
     if compact:
-        return [f"{i}) {names} — {metrics}" + (f"; {roles}" if roles else "")]
+        return [f"{i}) {names} — {metrics}" + (f"; {roles}" if roles else "") + (f"; otros leads: {alts}" if alts else "")]
     out = [f"{i}) {names}", f"   {metrics}"]
     if roles:
         out.append("   roles: " + roles)
+    if alts:
+        out.append("   mismo cambio y cierre con otro lead: " + alts)
     for x in t["members"]:
         out.append(set_line(x))
     if t.get("uncovered"):
@@ -166,11 +169,17 @@ def render(tool: str, r: dict[str, Any]) -> str:
             L += _team_block(i, t, compact=i > 3)
         if len(r["teams"]) > 3:
             L.append("(Desde la 4.ª alternativa se resume en una línea; los ataques son los de PvPoke: usa «✎ Ataques / Guardar».)")
-        L.append("Ordenados de mayor a menor puntuación de equipo (media ponderada del mejor rating del equipo contra "
-                 "cada rival del meta, 0-1000; 500 = empate). En empate decide la cobertura. Ver README.")
+        if r.get("orderedBy") == "coverage":
+            L.append("Ordenados por cobertura (Play! Pokémon): primero los que tienen respuesta para más rivales, "
+                     "luego doble y triple respuesta; la puntuación desempata. Ver README.")
+        else:
+            L.append("Ordenados de mayor a menor puntuación de equipo (media ponderada del mejor rating contra cada rival "
+                     "del meta, 0-1000; 500 = empate). Equipos con el mismo cambio y cierre cuentan como uno: se muestra "
+                     "el mejor y los otros leads posibles. Ver README.")
     elif tool == "practice_teams":
-        L.append(f"Tríos para practicar en {r['format']} con tu equipo: {len(r['practiceTeams'])} de "
-                 f"{r.get('totalTrios', '?')} posibles, del mejor al peor.")
+        L.append(f"Equipos para practicar en {r['format']} con tu equipo: {len(r['practiceTeams'])} de "
+                 f"{r.get('distinctTeams', '?')} distintos (las {r.get('totalTrios', '?')} combinaciones de 3, agrupando las que "
+                 "comparten cambio y cierre), de mayor a menor puntuación.")
         if r["notInFormat"]:
             L.append("  No legales en ese formato: " + ", ".join(r["notInFormat"]))
         L.append("Ataques de tu equipo:")

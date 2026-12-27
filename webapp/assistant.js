@@ -37,7 +37,7 @@ const ACTIONS = [
   { id: "practice", label: "Practicar en GBL", icon: "🏋️", tool: "practice_teams", fixedFormat: "pp-championship",
     hint: "Con tu equipo de torneo, los mejores tríos para jugar Liga Super Ball en GBL.",
     picks: [{ key: "pp_team", label: "Tu equipo de torneo", min: 3, max: () => 6, saved: true }],
-    count: { key: "trios", label: "Cuántos tríos mostrar (con 6 Pokémon hay 20)", options: [3, 5, 10, 20] },
+    count: { key: "trios", label: "Cuántos equipos mostrar (hasta 20 combinaciones; las que comparten cambio y cierre cuentan como una)", options: [3, 5, 10, 20] },
     extra: () => ({ gbl_format: "gbl-great", top: st.trios }) },
   { id: "top", label: "Ranking", icon: "🏆", tool: "top_rankings", picks: [], top: true },
 ];
@@ -181,7 +181,7 @@ function render() {
     sheet.appendChild(el("label", null, a.count.label));
     const cr = el("div", "chips-row");
     for (const n of a.count.options) {
-      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), n === 20 && a.id === "practice" ? "20 (todos)" : String(n),
+      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), n === 20 && a.id === "practice" ? "Todos" : String(n),
                          () => { st[a.count.key] = n; render(); }));
     }
     sheet.appendChild(cr);
@@ -609,7 +609,7 @@ const HELP_MD = `### Cómo usar el Coach PvP
 - Bajo cada resultado aparecen botones para **seguir trabajando** con ese equipo: guardar, analizar, fortalezas, ¿a quién cambio?, practicar en GBL o editar.
 
 **Acciones**
-- 🧩 **Armar equipo**: desde 1-2 Pokémon (GBL) o hasta 5 (Play! Pokémon), equipos completos con roles, **ordenados de mayor a menor puntuación**.
+- 🧩 **Armar equipo**: desde 1-2 Pokémon (GBL) o hasta 5 (Play! Pokémon), equipos completos con roles. En **GBL** se ordenan de mayor a menor **puntuación**, y los que comparten **cambio seguro y cierre** cuentan como un solo equipo (se listan los otros leads posibles). En **Play! Pokémon** se ordenan por **cobertura**.
 - 📊 **Analizar** · ⚖️ **Fortalezas y debilidades** · 🔁 **¿A quién cambio?** (aporte de cada miembro y sustitutos).
 - ⚔️ **Combate 1 vs 1** con escudos · 🎯 **Counters** · 📄 **Ficha** · 🏆 **Ranking** por rol.
 - 🃏 **Qué 3 llevar** (Play! Pokémon, con la lista rival) · 🏋️ **Practicar en GBL** con tu equipo de torneo.
