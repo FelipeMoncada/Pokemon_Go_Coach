@@ -96,8 +96,9 @@ def test_new_intents(tb, q, intent):
 
 
 def test_tools_registered(tb):
-    for name in ("build_team", "improve_team", "team_report", "practice_teams"):
+    for name in ("build_team", "improve_team", "team_report"):
         assert name in tb.registry()
+    assert "practice_teams" not in tb.registry()          # fusionada en build_team(pool=...)
     assert "error" not in tb.call("build_team", {"seeds": ["Medicham"], "format": "gbl-great", "alternatives": 1})
 
 
@@ -165,3 +166,22 @@ def test_suggest_routes_to_build(tb):
     out = answer(tb, "Tengo Medicham y Azumarill, ¿qué tercero me conviene?")
     assert "Equipos construidos" in out and "mayor a menor puntuación" in out
     assert "suggest_team_members" not in tb.registry()           # ya no se ofrece como herramienta separada
+
+
+def test_build_team_pool_mode(tb):
+    six = ["Medicham", "Azumarill", "Registeel", "Lickitung", "Altaria", "Pyukumuku"]
+    r = tb.call("build_team", {"pool": six, "format": "gbl-great", "alternatives": 20})
+    assert "error" not in r and r["mode"] == "pool" and r["totalTrios"] == 20
+    ids = {gm_id for t in r["practiceTeams"] for gm_id in (m["speciesId"] for m in t["members"])}
+    assert ids <= {"medicham", "azumarill", "registeel", "lickitung", "altaria", "pyukumuku"}
+    assert "error" in tb.call("build_team", {"pool": six, "format": "pp-championship"})   # solo GBL
+    assert "error" in tb.call("build_team", {"format": "gbl-great"})                       # sin seeds ni pool
+    # compatibilidad: practice_teams sigue funcionando como método
+    assert tb.practice_teams(six)["mode"] == "pool"
+
+
+def test_pool_intent_text(tb):
+    from pogo_coach.nlu import answer, parse
+    q = "arma equipos solo con mis pokemon: Medicham, Azumarill, Registeel, Lickitung"
+    assert parse(tb, q).intent == "practice"
+    assert "solo con tus Pokémon" in answer(tb, q)

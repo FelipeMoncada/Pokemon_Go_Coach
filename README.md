@@ -128,8 +128,8 @@ Detalles verificados en Chromium con un Pixel 7 emulado (no en un teléfono real
 ## Asistente con botones (modo gratis)
 
 En la app, los accesos rápidos y el botón ▦ abren un asistente en el que todo se elige con toques:
-- **Acción:** armar, analizar, fortalezas y debilidades, sustituir, siguiente miembro, combate, counters, ficha,
-  qué 3 llevar, practicar en GBL o ranking.
+- **Acción:** armar equipo (origen «desde Pokémon base» o «solo con mis Pokémon»), analizar, fortalezas y
+  debilidades, sustituir, combate, counters, ficha, qué 3 llevar o ranking.
 - **Formato** y **Pokémon:** un buscador muestra primero los más usados según PvPoke y filtra al escribir.
 - **Extras:** escudos para los combates; rol y tamaño para los rankings.
 - **Equipos guardados:** 💾 guarda el equipo en el teléfono (`localStorage`) y 📁 lo carga; mantener pulsado
@@ -169,10 +169,9 @@ El asistente llama directamente a las herramientas (`browser.run_tool`), sin pas
 
 | Función | Qué hace | Ejemplo en el modo gratis |
 |---|---|---|
-| `build_team` | Completa un equipo (3 en GBL, 6 en Play! Pokémon) a partir de 1 o más Pokémon base; devuelve hasta 20 alternativas ordenadas por puntuación (reemplaza al antiguo «siguiente miembro») | «arma un equipo con Medicham», «¿qué tercero me conviene?» |
+| `build_team` | Única función para armar equipos. Con `seeds` (Pokémon base) completa el equipo (3 en GBL, 6 en Play! Pokémon) con el ranking de PvPoke; con `pool` (solo tus Pokémon, 3 a 12) arma los mejores equipos de 3 de GBL usando solo esos. Hasta 20 alternativas. Reemplaza a «siguiente miembro» y «practicar en GBL» | «arma un equipo con Medicham», «¿qué tercero me conviene?», «arma equipos solo con mis Pokémon: …» |
 | `improve_team` | Aporte de cada miembro (cuánto empeora el equipo sin él) y mejores sustitutos | «¿a quién sustituyo en Medicham, Azumarill, Registeel?» |
 | `team_report` | Fortalezas y debilidades, cada una con su dato | «fortalezas y debilidades de …» |
-| `practice_teams` | Mejores tríos de GBL hechos con tu equipo de Play! Pokémon | «tríos para practicar en GBL con mi equipo de torneo: …» |
 
 Criterios (discutibles, por eso explícitos):
 - **Candidatos y rivales:** salen del ranking de PvPoke del formato, con el set de ataques que PvPoke recomienda.
@@ -183,8 +182,8 @@ Criterios (discutibles, por eso explícitos):
   abiertas y 3 de 6 por juego importa tener respuesta para cada rival.
 - **En GBL, el cambio seguro y el cierre definen el equipo:** se eligen por cobertura (cubren lo que pierde el lead),
   así que dos propuestas con el mismo switch y closer cuentan como una. Se muestra la de mayor puntuación y los
-  otros leads posibles con su puntuación. Vale para «Armar equipo» y para «Practicar en GBL» (de las 20
-  combinaciones de 3 entre 6 quedan los equipos distintos). La agrupación usa los roles asignados.
+  otros leads posibles con su puntuación. Vale para los dos orígenes de «Armar equipo» (con 6 Pokémon propios,
+  de las 20 combinaciones de 3 quedan los equipos distintos). La agrupación usa los roles asignados.
 - **Roles de GBL:** lead, switch y closer se asignan según las puntuaciones de rol de PvPoke.
 - **Pokédex:** nunca se repite un número.
 - **Búsqueda:** es exhaustiva cuando caben pocas combinaciones (por ejemplo, GBL con 1-2 Pokémon base). Si no, se usa

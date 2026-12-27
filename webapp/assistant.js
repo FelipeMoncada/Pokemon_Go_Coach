@@ -12,9 +12,19 @@ const isPP = (f) => f.startsWith("pp-");
 const teamSize = (f) => (isPP(f) ? 6 : 3);
 
 const ACTIONS = [
-  { id: "build", label: "Armar equipo", icon: "🧩", tool: "build_team",
-    hint: "Elige uno o más Pokémon base (hasta 2 en GBL, 5 en Play! Pokémon) y te propongo equipos completos.",
-    picks: [{ key: "seeds", label: "Pokémon base", min: 1, max: (f) => teamSize(f) - 1 }],
+  { id: "build", label: "Armar equipo", icon: "🧩", tool: "build_team", modes: true,
+    // dos orígenes: «desde Pokémon base» (completa con el ranking de PvPoke) o «solo con mis Pokémon»
+    get hint() {
+      return st.buildMode === "pool"
+        ? "Elige tus Pokémon (3 a 12, o un equipo guardado, p. ej. tu equipo de torneo) y armo los mejores equipos de 3 de GBL usando solo esos."
+        : "Elige uno o más Pokémon base (hasta 2 en GBL, 5 en Play! Pokémon) y completo el equipo con el ranking de PvPoke.";
+    },
+    get onlyGBL() { return st.buildMode === "pool"; },
+    get picks() {
+      return st.buildMode === "pool"
+        ? [{ key: "pool", label: "Tus Pokémon", min: 3, max: () => 12, saved: true }]
+        : [{ key: "seeds", label: "Pokémon base", min: 1, max: (f) => teamSize(f) - 1, saved: true }];
+    },
     count: { key: "alts", label: "Cuántos equipos proponer", options: [3, 5, 10, 20] },
     extra: () => ({ alternatives: st.alts }) },
   { id: "team", label: "Analizar equipo", icon: "📊", tool: "analyze_team",
@@ -34,11 +44,6 @@ const ACTIONS = [
     hint: "Play! Pokémon: con tu lista y la del rival, qué 3 llevar.",
     picks: [{ key: "my_team", label: "Tu equipo", min: 3, max: () => 6, saved: true },
             { key: "their_team", label: "Equipo rival", min: 3, max: () => 6, saved: true }] },
-  { id: "practice", label: "Practicar en GBL", icon: "🏋️", tool: "practice_teams", fixedFormat: "pp-championship",
-    hint: "Con tu equipo de torneo, los mejores tríos para jugar Liga Super Ball en GBL.",
-    picks: [{ key: "pp_team", label: "Tu equipo de torneo", min: 3, max: () => 6, saved: true }],
-    count: { key: "trios", label: "Cuántos equipos mostrar (hasta 20 combinaciones; las que comparten cambio y cierre cuentan como una)", options: [3, 5, 10, 20] },
-    extra: () => ({ gbl_format: "gbl-great", top: st.trios }) },
   { id: "top", label: "Ranking", icon: "🏆", tool: "top_rankings", picks: [], top: true },
 ];
 const ROLES = [["overall", "General"], ["leads", "Leads"], ["switches", "Switches"], ["closers", "Closers"],
@@ -50,7 +55,7 @@ const LS_TEAMS = "pogo.teams";
 // st.pickMoves[clave del selector][especie] = {fast, charged:[...]}: ataques de ESE equipo (cada selector y cada
 // equipo guardado tiene los suyos). Sin entrada = set recomendado por PvPoke.
 const st = { action: "build", format: "gbl-great", picks: {}, pickMoves: {}, editing: null, shields: "all",
-             role: "overall", n: 20, query: {}, alts: 3, trios: 10 };
+             role: "overall", n: 20, query: {}, alts: 3, trios: 10, buildMode: "base" };
 const speciesCache = new Map();   // formato -> [[id, nombre, rank, tipos]]
 const movesCache = new Map();     // "formato:id" -> {fast, charged, default}
 const nameOf = new Map();         // id -> nombre
@@ -136,11 +141,25 @@ function render() {
   for (const x of ACTIONS) {
     row.appendChild(btn("seg-btn" + (x.id === st.action ? " on" : ""), `${x.icon} ${x.label}`, () => {
       st.action = x.id; st.editing = null; st.replacing = null; st.editTeam = null; st.saveHint = false;
-      if (x.onlyPP && !isPP(st.format)) st.format = "pp-championship"; render();
+      if (x.onlyPP && !isPP(st.format)) st.format = "pp-championship";
+      if (x.onlyGBL && isPP(st.format)) st.format = "gbl-great";
+      render();
     }));
   }
   sheet.appendChild(row);
   requestAnimationFrame(() => { const on = row.querySelector(".on"); if (on) on.scrollIntoView({ inline: "center", block: "nearest" }); });
+  if (a.modes) {
+    sheet.appendChild(el("label", null, "Origen"));
+    const mr = el("div", "chips-row");
+    for (const [k, label] of [["base", "Desde Pokémon base"], ["pool", "Solo con mis Pokémon"]]) {
+      mr.appendChild(btn("chip" + (st.buildMode === k ? " on" : ""), label, () => {
+        st.buildMode = k; st.replacing = null;
+        if (k === "pool" && isPP(st.format)) st.format = "gbl-great";
+        render();
+      }));
+    }
+    sheet.appendChild(mr);
+  }
   if (a.hint) sheet.appendChild(el("p", "hint", a.hint));
 
   if (!a.fixedFormat) {
@@ -150,6 +169,7 @@ function render() {
     for (const [k, label] of FORMATS_MAIN) {
       if (a.onlyPP && !isPP(k)) continue;
       const b = btn("chip" + (st.format === k ? " on" : ""), label, () => { st.format = k; trimPicks(); render(); });
+      if (a.onlyGBL && isPP(k)) { b.disabled = true; b.title = "Solo con mis Pokémon arma equipos de GBL (de 3)"; }
       // al editar un equipo guardado no se ofrece un formato donde no cabe (no se pierden Pokémon)
       if (st.editTeam && teamSize(k) < most) { b.disabled = true; b.title = "El equipo no cabe en este formato"; }
       fr.appendChild(b);
@@ -181,7 +201,7 @@ function render() {
     sheet.appendChild(el("label", null, a.count.label));
     const cr = el("div", "chips-row");
     for (const n of a.count.options) {
-      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), n === 20 && a.id === "practice" ? "Todos" : String(n),
+      cr.appendChild(btn("chip" + (st[a.count.key] === n ? " on" : ""), String(n),
                          () => { st[a.count.key] = n; render(); }));
     }
     sheet.appendChild(cr);
@@ -431,7 +451,7 @@ function run() {
     if (p.noMoves) args[p.key] = v[0];
     else args[p.key] = p.single ? spec(p.key, v[0]) : v.map((id) => spec(p.key, id));
   }
-  if (a.id !== "practice") args.format = fmt;
+  args.format = fmt;
   if (a.shields && st.shields !== "all") {
     const [x, y] = st.shields.split("-").map(Number);
     args.shields_a = x; args.shields_b = y;
@@ -440,7 +460,7 @@ function run() {
   Object.assign(args, a.extra ? a.extra(a) : {});
 
   const names = a.picks.map((p) => (st.picks[p.key] || []).map((id) => pretty(id) + (!p.noMoves && isCustom(st.pickMoves[p.key], fmt, id) ? "*" : "")).join(", ")).filter(Boolean);
-  let summary = `${a.icon} ${a.label} · ${a.id === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel(fmt)}`;
+  let summary = `${a.icon} ${a.label}${a.modes && st.buildMode === "pool" ? " (solo con mis Pokémon)" : ""} · ${fmtLabel(fmt)}`;
   if (names.length) summary += " · " + names.join(a.id === "sim" ? " vs " : " | ");
   if (a.shields) summary += ` · escudos ${st.shields === "all" ? "0-0, 1-1, 2-2" : st.shields}`;
   if (a.top) summary += ` · ${ROLES.find((r) => r[0] === st.role)[1]} · top ${st.n}`;
@@ -450,14 +470,16 @@ function run() {
 }
 
 // Ejecuta una acción sobre un equipo concreto (botones de seguimiento y menú lateral)
-function runOnTeam(actionId, members, format, label, movesMap) {
+function runOnTeam(actionId, members, format, label, movesMap, mode = "base") {
   const a = action(actionId);
+  if (a.modes) st.buildMode = mode;
   const key = a.picks[0].key;
-  const fmt = a.fixedFormat ? a.fixedFormat : (a.onlyPP && !isPP(format) ? "pp-championship" : format);
-  const args = { [key]: members.map((id) => specWith(movesMap, id)) };
-  if (actionId !== "practice") args.format = fmt;
+  let fmt = a.onlyPP && !isPP(format) ? "pp-championship" : format;
+  if (a.onlyGBL && isPP(fmt)) fmt = "gbl-great";       // con mis Pokémon: equipos de GBL
+  const args = { [key]: members.map((id) => specWith(movesMap, id)), format: fmt };
   Object.assign(args, a.extra ? a.extra(a) : {});
-  runTool(`${a.icon} ${a.label} · ${actionId === "practice" ? "Play! Pokémon → GBL Super Ball" : fmtLabel(fmt)} · ${label ? label + ": " : ""}${members.map(pretty).join(", ")}`, a.tool, args);
+  const how = a.modes && mode === "pool" ? " (solo con estos)" : "";
+  runTool(`${a.icon} ${a.label}${how} · ${fmtLabel(fmt)} · ${label ? label + ": " : ""}${members.map(pretty).join(", ")}`, a.tool, args);
 }
 
 // Botones bajo cada resultado para seguir trabajando con los equipos que aparecen en él
@@ -475,7 +497,7 @@ function followups(teams, args) {
     if (size >= 1) r.appendChild(btn("mini", "📊 Analizar", () => runOnTeam("team", t.members, t.format, t.label, t.moves)));
     if (size >= 2) r.appendChild(btn("mini", "⚖️ Fortalezas", () => runOnTeam("report", t.members, t.format, t.label, t.moves)));
     if (size >= 2) r.appendChild(btn("mini", "🔁 ¿Cambio?", () => runOnTeam("improve", t.members, t.format, t.label, t.moves)));
-    if (size >= 4 || isPP(t.format)) r.appendChild(btn("mini", "🏋️ Practicar GBL", () => runOnTeam("practice", t.members, t.format, t.label, t.moves)));
+    if (size >= 4 || isPP(t.format)) r.appendChild(btn("mini", "🧩 Equipos GBL con estos", () => runOnTeam("build", t.members, t.format, t.label, t.moves, "pool")));
     r.appendChild(btn("mini", "✎ Ataques / Guardar", () => openWith("team", t.format, t.members, true, t.moves)));
     return r;
   };
@@ -507,9 +529,14 @@ function openWith(actionId, format, members, editAll = false, movesMap = null, t
 }
 
 async function openAssistant(actionId) {
-  if (actionId) { st.action = actionId; st.editing = null; st.saveHint = false; st.editTeam = null; st.replacing = null; }
+  if (actionId) {
+    const [id, mode] = String(actionId).split(":");   // "build:pool" abre Armar equipo con «solo con mis Pokémon»
+    st.action = id; st.editing = null; st.saveHint = false; st.editTeam = null; st.replacing = null;
+    if (id === "build") st.buildMode = mode === "pool" ? "pool" : "base";
+  }
   const a = action();
   if (a.onlyPP && !isPP(st.format)) st.format = "pp-championship";
+  if (a.onlyGBL && isPP(st.format)) st.format = "gbl-great";
   if (!otherFormats && pythonReady) {
     try { otherFormats = (await rpc("formats")).filter((f) => f.key.includes(":") && f.rankingsPublic !== false); }
     catch { otherFormats = []; }
@@ -559,7 +586,9 @@ function renderDrawer() {
     if (t.members.length >= 2) acts.appendChild(btn("mini", "⚖️ Fortalezas", run1("report")));
     if (t.members.length >= 2) acts.appendChild(btn("mini", "🔁 ¿Cambio?", run1("improve")));
     if (t.members.length < teamSize(t.format || "gbl-great")) acts.appendChild(btn("mini", "🧩 Completar", run1("build")));
-    if (t.members.length >= 3) acts.appendChild(btn("mini", "🏋️ Practicar GBL", run1("practice")));
+    if (t.members.length >= 3) acts.appendChild(btn("mini", "🧩 Equipos GBL con estos", () => {
+      closeDrawer(); runOnTeam("build", t.members, t.format || "gbl-great", t.name, t.moves, "pool");
+    }));
     if (t.members.length >= 3) acts.appendChild(btn("mini", "🃏 Qué 3 llevar", () => {
       st.picks.my_team = t.members.slice(0, 6);
       st.pickMoves.my_team = clone(t.moves);
@@ -612,7 +641,8 @@ const HELP_MD = `### Cómo usar el Coach PvP
 - 🧩 **Armar equipo**: desde 1-2 Pokémon (GBL) o hasta 5 (Play! Pokémon), equipos completos con roles. En **GBL** se ordenan de mayor a menor **puntuación**, y los que comparten **cambio seguro y cierre** cuentan como un solo equipo (se listan los otros leads posibles). En **Play! Pokémon** se ordenan por **cobertura**.
 - 📊 **Analizar** · ⚖️ **Fortalezas y debilidades** · 🔁 **¿A quién cambio?** (aporte de cada miembro y sustitutos).
 - ⚔️ **Combate 1 vs 1** con escudos · 🎯 **Counters** · 📄 **Ficha** · 🏆 **Ranking** por rol.
-- 🃏 **Qué 3 llevar** (Play! Pokémon, con la lista rival) · 🏋️ **Practicar en GBL** con tu equipo de torneo.
+- 🃏 **Qué 3 llevar** (Play! Pokémon, con la lista rival).
+- 🧩 **Armar equipo → «Solo con mis Pokémon»**: con tus Pokémon (p. ej. tu equipo de torneo) arma los mejores equipos de 3 para GBL usando solo esos (antes «Practicar en GBL»).
 
 **Cómo leer los números**
 - **Rating** 0-1000 de un combate: más de 500 = gana.

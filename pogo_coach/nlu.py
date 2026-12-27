@@ -202,7 +202,8 @@ def parse(tb: Toolbox, text: str) -> Parsed:
     elif p.split_at is not None or (_has(t, "que 3 llevo", "que tres llevo", "cuales llevo", "llevar", "team preview",
                                          "preview") and n >= 6):
         p.intent = "preview"
-    elif n >= 3 and (_has(t, "practic", "entren") or (_has(t, "gbl", "battle league", "liga de combate")
+    elif n >= 3 and (_has(t, "practic", "entren", "solo con mis", "solo con estos", "con mis pokemon", "entre estos",
+                          "de estos", "usando solo") or (_has(t, "gbl", "battle league", "liga de combate")
                                                      and _has(t, "play pokemon", "play! pokemon", "torneo", "campeonato"))):
         p.intent = "practice"
     elif n >= 2 and _has(t, "sustitu", "reemplaz", "a quien saco", "quien sobra", "a quien cambio", "que cambio",
@@ -263,7 +264,7 @@ def _describe(p: Parsed, tb: Toolbox) -> str:
     names = {"top": "ranking", "info": "ficha", "sim": "combate 1v1", "counters": "counters", "team": "análisis de equipo",
              "suggest": "construir equipo", "preview": "qué 3 llevar", "formats": "formatos", "help": "ayuda",
              "build": "construir equipo", "improve": "sustituciones", "report": "fortalezas y debilidades",
-             "practice": "tríos de práctica para GBL"}
+             "practice": "armar equipo solo con tus Pokémon"}
     parts = [f"Entendí: {names[p.intent]}"]
     if p.intent not in ("formats", "help"):
         parts.append(f"formato {p.fmt}" + ("" if p.fmt_explicit else " (por defecto)"))
@@ -316,9 +317,8 @@ def answer(tb: Toolbox, text: str) -> str:
     if p.intent == "practice":
         gbl = fmt if not fmt.startswith("pp-") and fmt.endswith(("great", ":1500")) else "gbl-great"
         head = head.replace(f"formato {p.fmt}", f"formato {gbl}")
-        return head + "\n\n" + render("practice_teams", tb.call("practice_teams", {"pp_team": p.pokemon[:6],
-                                                                                     "gbl_format": gbl,
-                                                                                     "top": min(p.n or 10, 20)}))
+        return head + "\n\n" + render("build_team", tb.call("build_team", {"pool": p.pokemon[:12], "format": gbl,
+                                                                             "alternatives": min(p.n or 10, 20)}))
     if p.intent == "team":
         return head + "\n\n" + render("analyze_team", tb.call("analyze_team", {"team": p.pokemon[:6], "format": fmt}))
     if p.intent == "preview":

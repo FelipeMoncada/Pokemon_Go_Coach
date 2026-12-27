@@ -365,11 +365,22 @@ def team_report(gm: GameMaster, fmt: Format, members: list[Build], n_meta: int =
             "metaSize": a["metaSize"]}
 
 
+def build_from_pool(gm: GameMaster, members: list[Build], gbl_fmt: Format, top: int = 3,
+                    n_meta: int = 50) -> dict[str, Any]:
+    """«Armar equipo» solo con mis Pokémon: los mejores equipos de 3 de GBL usando únicamente los dados
+    (por ejemplo, el equipo de 6 de Play! Pokémon para practicar en GBL)."""
+    if gbl_fmt.team_size != 3:
+        raise ValueError("«Solo con mis Pokémon» arma equipos de GBL (de 3): elige un formato de GBL.")
+    return practice_from_pp(gm, members, gbl_fmt, top, n_meta)
+
+
 def practice_from_pp(gm: GameMaster, pp_members: list[Build], gbl_fmt: Format, top: int = 3,
                      n_meta: int = 50) -> dict[str, Any]:
-    """Tríos para practicar en GBL con los Pokémon de un equipo de Play! Pokémon (misma liga de 1500 PC)."""
+    """Mejores equipos de 3 en GBL con los Pokémon dados (p. ej. un equipo de Play! Pokémon)."""
     if len(pp_members) < 3:
         raise ValueError("Se necesitan al menos 3 Pokémon.")
+    if len(pp_members) > 12:
+        raise ValueError("Como máximo 12 Pokémon.")
     pool = _Pool(gm, gbl_fmt, n_meta, 0)
     rows, illegal = [], []
     for b in pp_members:
@@ -384,4 +395,5 @@ def practice_from_pp(gm: GameMaster, pp_members: list[Build], gbl_fmt: Format, t
     return {"format": gbl_fmt.key, "source": [b.species.species_id for b in pp_members], "practiceTeams": out,
             "totalTrios": len(trios), "distinctTeams": len(all_groups), "sets": [moveset(b) for b in pp_members],
             "notInFormat": illegal, "metaSize": len(pool.meta),
+            "mode": "pool", "orderedBy": "teamScore", "groupedByBackline": True,
             "note": "En GBL no ves el equipo rival antes de empezar (en Play! Pokémon sí): el lead pesa más."}

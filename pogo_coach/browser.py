@@ -151,6 +151,8 @@ def _result_teams(name: str, args: dict, r: dict) -> list[dict]:
         teams.append({"label": label, "members": members, "format": fmt_,
                       "moves": {k: v for k, v in moves.items() if k in members}})
 
+    if name == "build_team" and r.get("mode") == "pool":
+        name = "practice_teams"
     if name == "build_team":
         for i, t in enumerate(r.get("teams", []), 1):
             team(f"Equipo {i}", [m["speciesId"] for m in t["members"]], r["format"], _moves_of_sets(t["members"]))

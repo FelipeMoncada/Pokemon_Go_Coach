@@ -312,14 +312,14 @@ const CHIPS_AI = [
   ["Analizar equipo", "Analiza mi equipo de Liga Super Ball: "],
   ["Fortalezas y debilidades", "¿Cuáles son las fortalezas y debilidades de mi equipo?: "],
   ["¿A quién cambio?", "¿A quién sustituyo en mi equipo y por quién?: "],
-  ["Practicar en GBL", "Con mi equipo de Play! Pokémon, ¿qué tríos uso para practicar en GBL?: "],
+  ["Armar con mis Pokémon", "Arma equipos de GBL usando solo estos Pokémon míos: "],
   ["Play! Pokémon: qué 3 llevar", "Torneo Play! Pokémon. Mi equipo: … Equipo del rival: … ¿Qué 3 llevo?"],
   ["Counters", "¿Cuáles son los mejores counters de "],
 ];
 // Modo gratis: cada acceso rápido abre el asistente con botones en esa acción
 const CHIPS_FREE = [
   ["Armar equipo", "build"], ["Analizar equipo", "team"], ["Fortalezas y debilidades", "report"],
-  ["¿A quién cambio?", "improve"], ["Qué 3 llevar", "preview"], ["Practicar en GBL", "practice"],
+  ["¿A quién cambio?", "improve"], ["Qué 3 llevar", "preview"], ["Armar con mis Pokémon", "build:pool"],
   ["Combate", "sim"], ["Counters", "counters"], ["Ranking", "top"], ["Ficha", "info"],
 ];
 function renderChips() {

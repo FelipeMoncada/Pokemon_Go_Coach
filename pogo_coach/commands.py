@@ -160,7 +160,7 @@ def render(tool: str, r: dict[str, Any]) -> str:
             L.append(f"Principales counters: {', '.join(m['opponent'] for m in pv['topCounters'] or [])}")
         else:
             L.append("Sin entrada en el ranking de PvPoke para este formato.")
-    elif tool == "build_team":
+    elif tool == "build_team" and r.get("mode") != "pool":
         L.append(f"Equipos construidos para {r['format']} a partir de {', '.join(r['seeds'])} "
                  f"({r['candidatesEvaluated']} candidatos del ranking de PvPoke, meta top {r['metaSize']}):")
         for w in r["warnings"]:
@@ -176,8 +176,8 @@ def render(tool: str, r: dict[str, Any]) -> str:
             L.append("Ordenados de mayor a menor puntuación de equipo (media ponderada del mejor rating contra cada rival "
                      "del meta, 0-1000; 500 = empate). Equipos con el mismo cambio y cierre cuentan como uno: se muestra "
                      "el mejor y los otros leads posibles. Ver README.")
-    elif tool == "practice_teams":
-        L.append(f"Equipos para practicar en {r['format']} con tu equipo: {len(r['practiceTeams'])} de "
+    elif tool == "practice_teams" or (tool == "build_team" and r.get("mode") == "pool"):
+        L.append(f"Equipos de {r['format']} solo con tus Pokémon: {len(r['practiceTeams'])} de "
                  f"{r.get('distinctTeams', '?')} distintos (las {r.get('totalTrios', '?')} combinaciones de 3, agrupando las que "
                  "comparten cambio y cierre), de mayor a menor puntuación.")
         if r["notInFormat"]:
